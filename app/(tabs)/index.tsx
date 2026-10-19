@@ -1,0 +1,261 @@
+// app/(tabs)/index.tsx
+import React from 'react';
+import { View, Text, ActivityIndicator, StyleSheet, ScrollView } from 'react-native';
+import { useAuth } from '../../src/contexts/AuthContext';
+import api from '../../src/api/client';
+import { colors, spacing, typography, radius } from '../../src/constants/design';
+import { useQuery } from '@tanstack/react-query';
+
+type DashboardResponse = {
+  total_balance_cents: number;
+  month_income_cents: number;
+  month_expense_cents: number;
+  month_net_cents: number;
+  year: number;
+  month: number;
+  comparison_previous_month: {
+    previous_income_cents: number;
+    previous_expense_cents: number;
+    income_growth_pct: number | null;
+    expense_growth_pct: number | null;
+  };
+  spending_by_category: Array<{
+    category_id: string | null;
+    category_name: string;
+    icon: string;
+    color: string;
+    amount_cents: number;
+    percentage: number;
+  }>;
+  recent_transactions: Array<{
+    id: string;
+    description: string;
+    amount_cents: number;
+    type: string;
+    category_name: string | null;
+    category_icon: string | null;
+    category_color: string | null;
+    account_name: string;
+    transaction_date: string; // ISO date
+  }>;
+};
+
+export default function DashboardScreen() {
+  const { state } = useAuth();
+  const { data, isLoading, error } = useQuery<DashboardResponse>(
+    ['dashboard'],
+    async () => {
+      const res = await api.get('/api/v1/analytics/dashboard');
+      return res.data;
+    },
+    { enabled: !!state.accessToken }
+  );
+
+  if (isLoading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color={colors.primary} />
+      </View>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.error}>Não foi possível carregar o dashboard.</Text>
+      </View>
+    );
+  }
+
+  const formatBRL = (cents: number) => {
+    const reais = cents / 100;
+    return reais.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  };
+
+  return (
+    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      {/* Header */}
+      <Text style={styles.title}>Dashboard Financeiro</Text>
+
+      {/* Balance card */}
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Saldo Total</Text>
+        <Text style={styles.balance}>{formatBRL(data.total_balance_cents)}</Text>
+      </View>
+
+      {/* Income / Expense summary */}
+      <View style={styles.row}>
+        <View style={styles.summaryBox}>
+          <Text style={styles.summaryLabel}>Receitas (mês)</Text>
+          <Text style={styles.summaryValue}>{formatBRL(data.month_income_cents)}</Text>
+        </View>
+        <View style={styles.summaryBox}>
+          <Text style={styles.summaryLabel}>Despesas (mês)</Text>
+          <Text style={styles.summaryValue}>{formatBRL(data.month_expense_cents)}</Text>
+        </View>
+        <View style={styles.summaryBox}>
+          <Text style={styles.summaryLabel}>Líquido (mês)</Text>
+          <Text style={styles.summaryValue}>{formatBRL(data.month_net_cents)}</Text>
+        </View>
+      </View>
+
+      {/* Spending by category - simple list */}
+      <Text style={styles.sectionTitle}>Despesas por Categoria</Text>
+      {data.spending_by_category.map(cat => (
+        <View key={cat.category_id ?? cat.category_name} style={styles.categoryRow}>
+          <View style={[styles.categoryBadge, { backgroundColor: cat.color }]}> 
+            <Text style={styles.categoryIcon}>{cat.icon}</Text>
+          </View>
+          <View style={styles.categoryInfo}>
+            <Text style={styles.categoryName}>{cat.category_name}</Text>
+            <Text style={styles.categoryPercent}>{cat.percentage.toFixed(1)}%</Text>
+          </View>
+          <Text style={styles.categoryAmount}>{formatBRL(cat.amount_cents)}</Text>
+        </View>
+      ))}
+
+      {/* Recent transactions */}
+      <Text style={styles.sectionTitle}>Transações Recentes</Text>
+      {data.recent_transactions.map(tx => (
+        <View key={tx.id} style={styles.txRow}>
+          <View style={styles.txInfo}>
+            <Text style={styles.txDesc}>{tx.description}</Text>
+            <Text style={styles.txDate}>{new Date(tx.transaction_date).toLocaleDateString('pt-BR')}</Text>
+          </View>
+          <Text style={[styles.txAmount, { color: tx.type === 'INCOME' ? colors.success : colors.error }]}> 
+            {tx.type === 'INCOME' ? '+' : '-'}{formatBRL(tx.amount_cents)}
+          </Text>
+        </View>
+      ))}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  content: {
+    padding: spacing.lg,
+  },
+  center: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: colors.background,
+  },
+  error: {
+    color: colors.error,
+    ...typography.body,
+  },
+  title: {
+    ...typography.h2,
+    color: colors.textPrimary,
+    marginBottom: spacing.lg,
+  },
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginBottom: spacing.lg,
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  cardTitle: {
+    ...typography.body,
+    color: colors.textSecondary,
+    marginBottom: spacing.xs,
+  },
+  balance: {
+    ...typography.h1,
+    color: colors.primary,
+  },
+  row: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: spacing.lg,
+  },
+  summaryBox: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderRadius: radius.sm,
+    padding: spacing.sm,
+    marginHorizontal: spacing.xs / 2,
+    alignItems: 'center',
+  },
+  summaryLabel: {
+    ...typography.caption,
+    color: colors.textSecondary,
+  },
+  summaryValue: {
+    ...typography.body,
+    color: colors.textPrimary,
+    marginTop: spacing.xs / 2,
+  },
+  sectionTitle: {
+    ...typography.h2,
+    color: colors.textPrimary,
+    marginTop: spacing.lg,
+    marginBottom: spacing.sm,
+  },
+  categoryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: spacing.xs,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.background,
+  },
+  categoryBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: radius.round,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: spacing.sm,
+  },
+  categoryIcon: {
+    color: colors.surface,
+    fontSize: 18,
+  },
+  categoryInfo: {
+    flex: 1,
+  },
+  categoryName: {
+    ...typography.body,
+    color: colors.textPrimary,
+  },
+  categoryPercent: {
+    ...typography.caption,
+    color: colors.textSecondary,
+  },
+  categoryAmount: {
+    ...typography.body,
+    color: colors.textPrimary,
+  },
+  txRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: spacing.xs,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.background,
+  },
+  txInfo: {
+    flex: 1,
+  },
+  txDesc: {
+    ...typography.body,
+    color: colors.textPrimary,
+  },
+  txDate: {
+    ...typography.caption,
+    color: colors.textSecondary,
+  },
+  txAmount: {
+    ...typography.body,
+    fontWeight: '600',
+  },
+});
