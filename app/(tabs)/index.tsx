@@ -40,16 +40,16 @@ type DashboardResponse = {
   }>;
 };
 
-export default function DashboardScreen() {
+export default function DashboardScreen(): JSX.Element {
   const { state } = useAuth();
-  const { data, isLoading, error } = useQuery<DashboardResponse>(
-    ['dashboard'],
-    async () => {
+  const { data, isLoading, error } = useQuery<DashboardResponse>({
+    queryKey: ['dashboard'],
+    queryFn: async () => {
       const res = await api.get('/api/v1/analytics/dashboard');
       return res.data;
     },
-    { enabled: !!state.accessToken }
-  );
+    enabled: !!state.accessToken,
+  });
 
   if (isLoading) {
     return (
@@ -67,7 +67,7 @@ export default function DashboardScreen() {
     );
   }
 
-  const formatBRL = (cents: number) => {
+  const formatBRL = (cents: number): string => {
     const reais = cents / 100;
     return reais.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   };
