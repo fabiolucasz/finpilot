@@ -2,7 +2,7 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
 import { FontAwesome } from '@expo/vector-icons';
-import { colors } from '../../src/constants/design';
+import { colors } from '../../src/constants/theme';
 
 export default function TabsLayout() {
   return (
@@ -10,7 +10,7 @@ export default function TabsLayout() {
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.textSecondary,
+        tabBarInactiveTintColor: colors.textMuted,
         tabBarStyle: { backgroundColor: colors.surface },
       }}
     >
@@ -18,28 +18,28 @@ export default function TabsLayout() {
         name="index"
         options={{
           title: 'Dashboard',
-          tabBarIcon: ({ color, size }) => <FontAwesome name="dashboard" size={size} color={color} />, // placeholder icon
+          tabBarIcon: ({ color, size }) => <FontAwesome name="home" size={size} color={color} />,
         }}
       />
       <Tabs.Screen
         name="transactions"
         options={{
           title: 'Transações',
-          tabBarIcon: ({ color, size }) => <FontAwesome name="exchange" size={size} color={color} />, // placeholder
+          tabBarIcon: ({ color, size }) => <FontAwesome name="exchange" size={size} color={color} />,
         }}
       />
       <Tabs.Screen
         name="planning"
         options={{
           title: 'Planejamento',
-          tabBarIcon: ({ color, size }) => <FontAwesome name="calendar" size={size} color={color} />, // placeholder
+          tabBarIcon: ({ color, size }) => <FontAwesome name="calendar" size={size} color={color} />,
         }}
       />
       <Tabs.Screen
         name="profile"
         options={{
           title: 'Perfil',
-          tabBarIcon: ({ color, size }) => <FontAwesome name="user" size={size} color={color} />, // placeholder
+          tabBarIcon: ({ color, size }) => <FontAwesome name="user" size={size} color={color} />,
         }}
       />
     </Tabs>

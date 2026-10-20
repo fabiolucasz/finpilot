@@ -11,15 +11,19 @@ function RootLayoutNav() {
   const router = useRouter();
 
   useEffect(() => {
-    if (!state.loading && !state.accessToken) {
-      router.replace('/(auth)/login');
+    if (!state.loading) {
+      if (!state.accessToken) {
+        router.replace('/(auth)/login');
+      } else {
+        router.replace('/(tabs)');
+      }
     }
   }, [state.loading, state.accessToken, router]);
 
   return (
     <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="(tabs)" />
-      <Stack.Screen name="(auth)" />
+      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen name="(auth)" options={{ headerShown: false }} />
     </Stack>
   );
 }

@@ -1,27 +1,120 @@
 // app/(tabs)/transactions.tsx
 import React, { useState } from 'react';
-import { View, Text, ActivityIndicator, FlatList, StyleSheet, TextInput, TouchableOpacity } from 'react-native';
-import { useTransactions } from '../../src/hooks/useTransactions';
+import {
+  View,
+  Text,
+  ActivityIndicator,
+  FlatList,
+  StyleSheet,
+  TouchableOpacity,
+  ScrollView,
+} from 'react-native';
 import { FontAwesome } from '@expo/vector-icons';
-import { colors } from '../../src/constants/design';
+import { useTransactions, useCategories, type Transaction } from '../../src/hooks/useTransactions';
+import { colors } from '../../src/constants/theme';
+import { Card } from '../../src/components/ui/Card';
+
+type FilterType = 'ALL' | 'INCOME' | 'EXPENSE' | 'TRANSFER';
 
 export default function TransactionsScreen() {
-  // Local filter state
-  const [startDate, setStartDate] = useState<string>('');
-  const [endDate, setEndDate] = useState<string>('');
-  const [categoryId, setCategoryId] = useState<string>('');
-  const [appliedFilters, setAppliedFilters] = useState<{ startDate?: string; endDate?: string; categoryId?: string }>({});
+  const [filterType, setFilterType] = useState<FilterType>('ALL');
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [showFilters, setShowFilters] = useState(false);
 
-  // Query with applied filters
-  const { data, isLoading, isError } = useTransactions(appliedFilters);
+  const { data: transactionsData, isLoading, isError, refetch } = useTransactions({
+    type: filterType === 'ALL' ? undefined : filterType.toLowerCase(),
+    categoryId: selectedCategory || undefined,
+  });
 
-  const applyFilters = () => {
-    setAppliedFilters({
-      ...(startDate ? { startDate } : {}),
-      ...(endDate ? { endDate } : {}),
-      ...(categoryId ? { categoryId } : {}),
+  const { data: categories } = useCategories();
+
+  const transactions = transactionsData || [];
+
+  const formatBRL = (cents: number) => {
+    return (cents / 100).toLocaleString('pt-BR', {
+      style: 'currency',
+      currency: 'BRL',
     });
   };
+
+  const formatDate = (dateString: string) => {
+    return new Date(dateString).toLocaleDateString('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: '2-digit',
+    });
+  };
+
+  const getIconForType = (type: string) => {
+    switch (type) {
+      case 'income':
+        return 'arrow-down';
+      case 'expense':
+        return 'arrow-up';
+      case 'transfer':
+        return 'exchange';
+      default:
+        return 'circle';
+    }
+  };
+
+  const getColorForType = (type: string) => {
+    switch (type) {
+      case 'income':
+        return colors.income;
+      case 'expense':
+        return colors.expense;
+      case 'transfer':
+        return colors.info;
+      default:
+        return colors.textMuted;
+    }
+  };
+
+  const totalIncome = transactions
+    .filter((t) => t.type === 'income')
+    .reduce((sum, t) => sum + t.amount_cents, 0);
+
+  const totalExpense = transactions
+    .filter((t) => t.type === 'expense')
+    .reduce((sum, t) => sum + t.amount_cents, 0);
+
+  const renderItem = ({ item }: { item: Transaction }) => (
+    <Card style={styles.transactionCard}>
+      <View style={styles.transactionHeader}>
+        <View style={[styles.iconContainer, { backgroundColor: item.category_color || colors.surface }]}>
+          <FontAwesome
+            name={item.category_icon || getIconForType(item.type) as any}
+            size={20}
+            color={colors.textPrimary}
+          />
+        </View>
+        <View style={styles.transactionInfo}>
+          <Text style={styles.transactionDescription}>{item.description}</Text>
+          <Text style={styles.transactionMeta}>
+            {item.category_name || 'Sem categoria'} • {formatDate(item.transaction_date)}
+          </Text>
+        </View>
+        <View style={styles.transactionAmountContainer}>
+          <Text style={[styles.transactionAmount, { color: getColorForType(item.type) }]}>
+            {item.type === 'income' ? '+' : item.type === 'expense' ? '-' : ''}
+            {formatBRL(item.amount_cents)}
+          </Text>
+        </View>
+      </View>
+    </Card>
+  );
+
+  const renderFilterButton = (type: FilterType, label: string) => (
+    <TouchableOpacity
+      style={[styles.filterButton, filterType === type && styles.filterButtonActive]}
+      onPress={() => setFilterType(type)}
+    >
+      <Text style={[styles.filterButtonText, filterType === type && styles.filterButtonTextActive]}>
+        {label}
+      </Text>
+    </TouchableOpacity>
+  );
 
   if (isLoading) {
     return (
@@ -34,67 +127,321 @@ export default function TransactionsScreen() {
   if (isError) {
     return (
       <View style={styles.centered}>
-        <Text style={styles.error}>Erro ao carregar transações.</Text>
+        <FontAwesome name="exclamation-circle" size={48} color={colors.expense} />
+        <Text style={styles.errorText}>Erro ao carregar transações</Text>
+        <TouchableOpacity style={styles.retryButton} onPress={() => refetch()}>
+          <Text style={styles.retryButtonText}>Tentar novamente</Text>
+        </TouchableOpacity>
       </View>
     );
   }
 
-  const renderItem = ({ item }: { item: any }) => (
-    <View style={styles.item}>
-      <Text style={styles.title}>{item.description ?? 'Transação'}</Text>
-      <Text style={styles.amount}>R$ {(item.amount_cents / 100).toFixed(2)}</Text>
-      <Text style={styles.date}>{new Date(item.created_at).toLocaleDateString()}</Text>
-    </View>
-  );
-
   return (
     <View style={styles.container}>
-      {/* Filters */}
-      <View style={styles.filterContainer}>
-        <TextInput
-          style={styles.filterInput}
-          placeholder="Data início (YYYY-MM-DD)"
-          value={startDate}
-          onChangeText={setStartDate}
-        />
-        <TextInput
-          style={styles.filterInput}
-          placeholder="Data fim (YYYY-MM-DD)"
-          value={endDate}
-          onChangeText={setEndDate}
-        />
-        <TextInput
-          style={styles.filterInput}
-          placeholder="ID da categoria"
-          value={categoryId}
-          onChangeText={setCategoryId}
-        />
-        <TouchableOpacity style={styles.filterButton} onPress={applyFilters}>
-          <Text style={styles.filterButtonText}>Aplicar filtros</Text>
-        </TouchableOpacity>
-      </View>
-      <FlatList
-        data={data?.transactions ?? []}
-        keyExtractor={(item) => String(item.id)}
-        renderItem={renderItem}
-        ListEmptyComponent={<Text style={styles.empty}>Nenhuma transação encontrada.</Text>}
-      />
+      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+        {/* Summary Card */}
+        <Card style={styles.summaryCard}>
+          <Text style={styles.summaryTitle}>Resumo do período</Text>
+          <View style={styles.summaryRow}>
+            <View style={styles.summaryItem}>
+              <FontAwesome name="arrow-down" size={16} color={colors.income} />
+              <Text style={styles.summaryLabel}>Receitas</Text>
+              <Text style={[styles.summaryValue, { color: colors.income }]}>
+                {formatBRL(totalIncome)}
+              </Text>
+            </View>
+            <View style={styles.summaryDivider} />
+            <View style={styles.summaryItem}>
+              <FontAwesome name="arrow-up" size={16} color={colors.expense} />
+              <Text style={styles.summaryLabel}>Despesas</Text>
+              <Text style={[styles.summaryValue, { color: colors.expense }]}>
+                {formatBRL(totalExpense)}
+              </Text>
+            </View>
+          </View>
+          <View style={styles.balanceRow}>
+            <Text style={styles.balanceLabel}>Saldo líquido</Text>
+            <Text
+              style={[
+                styles.balanceValue,
+                { color: totalIncome - totalExpense >= 0 ? colors.income : colors.expense },
+              ]}
+            >
+              {formatBRL(totalIncome - totalExpense)}
+            </Text>
+          </View>
+        </Card>
+
+        {/* Filter Buttons */}
+        <View style={styles.filterContainer}>
+          {renderFilterButton('ALL', 'Todas')}
+          {renderFilterButton('INCOME', 'Receitas')}
+          {renderFilterButton('EXPENSE', 'Despesas')}
+          {renderFilterButton('TRANSFER', 'Transferências')}
+        </View>
+
+        {/* Category Filter */}
+        {categories && categories.length > 0 && (
+          <View style={styles.categoryFilterContainer}>
+            <TouchableOpacity
+              style={styles.categoryFilterToggle}
+              onPress={() => setShowFilters(!showFilters)}
+            >
+              <FontAwesome name="filter" size={16} color={colors.textMuted} />
+              <Text style={styles.categoryFilterToggleText}>
+                {selectedCategory ? 'Filtro por categoria ativo' : 'Filtrar por categoria'}
+              </Text>
+              <FontAwesome
+                name={showFilters ? 'chevron-up' : 'chevron-down'}
+                size={16}
+                color={colors.textMuted}
+              />
+            </TouchableOpacity>
+            {showFilters && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoryList}>
+                <TouchableOpacity
+                  style={[styles.categoryChip, !selectedCategory && styles.categoryChipActive]}
+                  onPress={() => setSelectedCategory(null)}
+                >
+                  <Text style={[styles.categoryChipText, !selectedCategory && styles.categoryChipTextActive]}>
+                    Todas
+                  </Text>
+                </TouchableOpacity>
+                {categories.map((cat) => (
+                  <TouchableOpacity
+                    key={cat.id}
+                    style={[
+                      styles.categoryChip,
+                      selectedCategory === cat.id && styles.categoryChipActive,
+                      { borderColor: cat.color },
+                    ]}
+                    onPress={() => setSelectedCategory(cat.id)}
+                  >
+                    <FontAwesome name={cat.icon as any} size={14} color={selectedCategory === cat.id ? colors.primary : colors.textMuted} />
+                    <Text
+                      style={[
+                        styles.categoryChipText,
+                        selectedCategory === cat.id && styles.categoryChipTextActive,
+                      ]}
+                    >
+                      {cat.name}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
+          </View>
+        )}
+
+        {/* Transactions List */}
+        {transactions.length === 0 ? (
+          <View style={styles.emptyContainer}>
+            <FontAwesome name="inbox" size={64} color={colors.textMuted} />
+            <Text style={styles.emptyText}>Nenhuma transação encontrada</Text>
+          </View>
+        ) : (
+          <FlatList
+            data={transactions}
+            keyExtractor={(item) => String(item.id)}
+            renderItem={renderItem}
+            scrollEnabled={false}
+          />
+        )}
+      </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background, padding: 16 },
-  centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  error: { color: colors.error },
-  item: { padding: 12, borderBottomWidth: 1, borderBottomColor: colors.surface },
-  title: { fontSize: 16, fontWeight: '600', color: colors.textPrimary },
-  amount: { fontSize: 14, color: colors.primary },
-  date: { fontSize: 12, color: colors.textSecondary },
-  empty: { textAlign: 'center', marginTop: 20, color: colors.textSecondary },
-  // Filter UI styles
-  filterContainer: { marginBottom: 12 },
-  filterInput: { backgroundColor: colors.surface, padding: 8, marginBottom: 8, borderRadius: 4 },
-  filterButton: { backgroundColor: colors.primary, paddingVertical: 8, borderRadius: 4, alignItems: 'center' },
-  filterButtonText: { color: '#fff', fontWeight: '600' },
+  container: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  scrollView: {
+    flex: 1,
+  },
+  centered: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: colors.background,
+  },
+  errorText: {
+    color: colors.textMuted,
+    marginTop: 16,
+    fontSize: 16,
+  },
+  retryButton: {
+    marginTop: 16,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    backgroundColor: colors.primary,
+    borderRadius: 8,
+  },
+  retryButtonText: {
+    color: colors.white,
+    fontWeight: '600',
+  },
+  summaryCard: {
+    margin: 16,
+  },
+  summaryTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: colors.textPrimary,
+    marginBottom: 16,
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 16,
+  },
+  summaryItem: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  summaryDivider: {
+    width: 1,
+    backgroundColor: colors.border,
+    marginHorizontal: 16,
+  },
+  summaryLabel: {
+    fontSize: 12,
+    color: colors.textMuted,
+    marginTop: 4,
+  },
+  summaryValue: {
+    fontSize: 18,
+    fontWeight: '700',
+    marginTop: 4,
+  },
+  balanceRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingTop: 16,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  balanceLabel: {
+    fontSize: 14,
+    color: colors.textMuted,
+  },
+  balanceValue: {
+    fontSize: 20,
+    fontWeight: '700',
+  },
+  filterContainer: {
+    flexDirection: 'row',
+    paddingHorizontal: 16,
+    marginBottom: 16,
+    gap: 8,
+  },
+  filterButton: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+  },
+  filterButtonActive: {
+    backgroundColor: colors.primary,
+  },
+  filterButtonText: {
+    fontSize: 12,
+    color: colors.textMuted,
+    fontWeight: '500',
+  },
+  filterButtonTextActive: {
+    color: colors.white,
+  },
+  categoryFilterContainer: {
+    marginBottom: 16,
+  },
+  categoryFilterToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 8,
+  },
+  categoryFilterToggleText: {
+    flex: 1,
+    fontSize: 14,
+    color: colors.textMuted,
+  },
+  categoryList: {
+    paddingHorizontal: 16,
+    marginTop: 8,
+  },
+  categoryChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: colors.surface,
+    borderWidth: 2,
+    borderColor: 'transparent',
+    marginRight: 8,
+    gap: 6,
+  },
+  categoryChipActive: {
+    backgroundColor: colors.primarySubtle,
+    borderColor: colors.primary,
+  },
+  categoryChipText: {
+    fontSize: 12,
+    color: colors.textMuted,
+  },
+  categoryChipTextActive: {
+    color: colors.primary,
+    fontWeight: '600',
+  },
+  transactionCard: {
+    marginHorizontal: 16,
+    marginBottom: 8,
+  },
+  transactionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  iconContainer: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  transactionInfo: {
+    flex: 1,
+  },
+  transactionDescription: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: colors.textPrimary,
+    marginBottom: 4,
+  },
+  transactionMeta: {
+    fontSize: 12,
+    color: colors.textMuted,
+  },
+  transactionAmountContainer: {
+    alignItems: 'flex-end',
+  },
+  transactionAmount: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  emptyContainer: {
+    paddingVertical: 64,
+    alignItems: 'center',
+  },
+  emptyText: {
+    marginTop: 16,
+    fontSize: 16,
+    color: colors.textMuted,
+  },
 });

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, KeyboardAvoidingView, Platform, TouchableOpacity } from 'react-native';
 import { useRouter } from 'expo-router';
+import { FontAwesome } from '@expo/vector-icons';
 import { useAuth } from '../../src/contexts/AuthContext';
 import { Input } from '../../src/components/ui/Input';
 import { Button } from '../../src/components/ui/Button';
@@ -67,6 +68,11 @@ export default function LoginScreen() {
             style={styles.button}
           />
 
+          <TouchableOpacity style={styles.googleButton} onPress={() => {}}>
+            <FontAwesome name="google" size={20} color={colors.textPrimary} />
+            <Text style={styles.googleButtonText}>Entrar com Google</Text>
+          </TouchableOpacity>
+
           <Text style={styles.registerText}>
             Não tem uma conta?{' '}
             <Text style={styles.registerLink} onPress={() => router.push('/(auth)/register')}>
@@ -105,6 +111,24 @@ const styles = StyleSheet.create({
   },
   button: {
     marginTop: 24,
+  },
+  googleButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+    paddingVertical: 14,
+    paddingHorizontal: 24,
+    borderRadius: 8,
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  googleButtonText: {
+    marginLeft: 12,
+    fontSize: 16,
+    fontWeight: '600',
+    color: colors.textPrimary,
   },
   error: {
     color: colors.expense,
