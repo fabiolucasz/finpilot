@@ -9,10 +9,11 @@ import { colors } from '../../src/constants/theme';
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { login } = useAuth();
+  const { login, loginWithGoogle } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
 
   const handleLogin = async () => {
@@ -29,6 +30,19 @@ export default function LoginScreen() {
       setError(err.response?.data?.detail || 'Erro ao fazer login');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    try {
+      setGoogleLoading(true);
+      setError('');
+      await loginWithGoogle();
+      router.replace('/(tabs)');
+    } catch (err: any) {
+      setError(err.response?.data?.detail || 'Erro ao fazer login com Google');
+    } finally {
+      setGoogleLoading(false);
     }
   };
 
@@ -68,9 +82,19 @@ export default function LoginScreen() {
             style={styles.button}
           />
 
-          <TouchableOpacity style={styles.googleButton} onPress={() => {}}>
-            <FontAwesome name="google" size={20} color={colors.textPrimary} />
-            <Text style={styles.googleButtonText}>Entrar com Google</Text>
+          <TouchableOpacity
+            style={[styles.googleButton, googleLoading && styles.googleButtonDisabled]}
+            onPress={handleGoogleLogin}
+            disabled={googleLoading}
+          >
+            {googleLoading ? (
+              <Text style={styles.googleButtonText}>Carregando...</Text>
+            ) : (
+              <>
+                <FontAwesome name="google" size={20} color={colors.textPrimary} />
+                <Text style={styles.googleButtonText}>Entrar com Google</Text>
+              </>
+            )}
           </TouchableOpacity>
 
           <Text style={styles.registerText}>
@@ -123,6 +147,9 @@ const styles = StyleSheet.create({
     marginTop: 12,
     borderWidth: 1,
     borderColor: colors.border,
+  },
+  googleButtonDisabled: {
+    opacity: 0.6,
   },
   googleButtonText: {
     marginLeft: 12,

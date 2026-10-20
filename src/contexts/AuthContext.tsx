@@ -2,7 +2,11 @@
 import React, { createContext, useContext, useState, ReactNode, useEffect } from 'react';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
+import * as WebBrowser from 'expo-web-browser';
+import * as AuthSession from 'expo-auth-session';
 import api from '../api/client';
+
+WebBrowser.maybeCompleteAuthSession();
 
 // Fallback for web
 const SecureStoreWeb = {
@@ -38,6 +42,7 @@ type AuthState = {
 type AuthContextProps = {
   state: AuthState;
   login: (email: string, password: string) => Promise<void>;
+  loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
 };
 
@@ -83,8 +88,94 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     setState({ accessToken: null, refreshToken: null, user: null, loading: false });
   };
 
+  const loginWithGoogle = async () => {
+    try {
+      if (Platform.OS === 'web') {
+        // Web: Use popup window for OAuth
+        const clientId = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || '';
+        const redirectUri = window.location.origin;
+        const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+        authUrl.searchParams.set('client_id', clientId);
+        authUrl.searchParams.set('redirect_uri', redirectUri);
+        authUrl.searchParams.set('response_type', 'id_token');
+        authUrl.searchParams.set('scope', 'openid email profile');
+        authUrl.searchParams.set('nonce', Math.random().toString(36).substring(2));
+
+        const popup = window.open(authUrl.toString(), 'google-auth', 'width=500,height=600');
+
+        return new Promise((resolve, reject) => {
+          const checkPopup = setInterval(() => {
+            if (!popup || popup.closed) {
+              clearInterval(checkPopup);
+              reject(new Error('Popup closed'));
+            }
+            try {
+              if (popup.location.href.includes(redirectUri)) {
+                clearInterval(checkPopup);
+                const url = new URL(popup.location.href);
+                const idToken = url.hash.substring(1).split('&').find((p) => p.startsWith('id_token='))?.split('=')[1];
+                popup.close();
+                if (idToken) {
+                  api.post('/api/v1/auth/google', { id_token: idToken })
+                    .then((response) => {
+                      const { access_token, refresh_token, user } = response.data;
+                      SecureStoreWeb.setItemAsync('access_token', access_token);
+                      SecureStoreWeb.setItemAsync('refresh_token', refresh_token);
+                      SecureStoreWeb.setItemAsync('user', JSON.stringify(user));
+                      setState({ accessToken: access_token, refreshToken: refresh_token, user, loading: false });
+                      resolve();
+                    })
+                    .catch(reject);
+                } else {
+                  reject(new Error('No id_token in response'));
+                }
+              }
+            } catch (e) {
+              // Cross-origin error, ignore
+            }
+          }, 500);
+        });
+      } else {
+        // Mobile: Use expo-auth-session
+        const discovery = {
+          authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+          tokenEndpoint: 'https://oauth2.googleapis.com/token',
+        };
+
+        const clientId = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || '';
+        const redirectUri = AuthSession.makeRedirectUri({ scheme: 'finpilot' });
+
+        const request = new AuthSession.AuthRequest({
+          clientId,
+          redirectUri,
+          scopes: ['openid', 'email', 'profile'],
+          responseType: 'id_token',
+          extraParams: {
+            nonce: Math.random().toString(36).substring(2),
+          },
+        });
+
+        const result = await request.promptAsync(discovery);
+
+        if (result.type === 'success' && result.params.id_token) {
+          const response = await api.post('/api/v1/auth/google', {
+            id_token: result.params.id_token,
+          });
+          const { access_token, refresh_token, user } = response.data;
+          await SecureStoreWeb.setItemAsync('access_token', access_token);
+          await SecureStoreWeb.setItemAsync('refresh_token', refresh_token);
+          await SecureStoreWeb.setItemAsync('user', JSON.stringify(user));
+          setState({ accessToken: access_token, refreshToken: refresh_token, user, loading: false });
+        }
+      }
+    } catch (error) {
+      console.error('Google login error:', error);
+      throw error;
+    }
+  };
+
   return (
-    <AuthContext.Provider value={{ state, login, logout }}>{children}</AuthContext.Provider>
+    <AuthContext.Provider value={{ state, login, loginWithGoogle, logout }}>{children}</AuthContext.Provider>
   );
 };
 
