@@ -25,7 +25,7 @@ export const typography = {
   h2: {fontSize: 24, fontWeight: '600', lineHeight: 32},
   body: {fontSize: 16, fontWeight: '400', lineHeight: 24},
   caption: {fontSize: 12, fontWeight: '400', lineHeight: 16},
-};
+} as const;
 
 export const radius = {
   sm: 4,
