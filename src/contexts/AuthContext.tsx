@@ -6,7 +6,10 @@ import * as WebBrowser from 'expo-web-browser';
 import * as AuthSession from 'expo-auth-session';
 import api from '../api/client';
 
-WebBrowser.maybeCompleteAuthSession();
+// Initialize WebBrowser for mobile only
+if (Platform.OS !== 'web') {
+  WebBrowser.maybeCompleteAuthSession();
+}
 
 // Fallback for web
 const SecureStoreWeb = {
