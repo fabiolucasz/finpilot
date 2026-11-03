@@ -1,3 +1,4 @@
+// app/(tabs)/accounts.tsx
 import React, { useState } from 'react';
 import {
   View,
@@ -5,115 +6,266 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  ActivityIndicator,
   Modal,
+  TextInput,
+  ActivityIndicator,
 } from 'react-native';
-import { useRouter } from 'expo-router';
 import { FontAwesome } from '@expo/vector-icons';
-import { usePluggyConnectors, usePluggyConnectToken } from '../../src/hooks/usePluggy';
 import { colors } from '../../src/constants/theme';
 import { Card } from '../../src/components/ui/Card';
-import { Button } from '../../src/components/ui/Button';
+import { useAccounts, useCreateAccount, type FinancialAccount } from '../../src/hooks/useAccounts';
 
 export default function AccountsScreen() {
-  const router = useRouter();
-  const [showConnectModal, setShowConnectModal] = useState(false);
-  const [selectedConnector, setSelectedConnector] = useState<string | null>(null);
+  const { data: accounts, isLoading, isError, refetch } = useAccounts();
+  const createAccountMutation = useCreateAccount();
 
-  const { data: connectors, isLoading: connectorsLoading } = usePluggyConnectors();
-  const connectTokenMutation = usePluggyConnectToken();
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [accountName, setAccountName] = useState('');
+  const [accountType, setAccountType] = useState<
+    'checking' | 'savings' | 'cash_wallet' | 'credit_card' | 'investment'
+  >('cash_wallet');
+  const [initialBalance, setInitialBalance] = useState('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handleConnect = async (connectorId: string) => {
-    try {
-      setSelectedConnector(connectorId);
-      const result = await connectTokenMutation.mutateAsync(connectorId);
-      // TODO: Open Pluggy widget with the connect token
-      console.log('Connect token:', result.connect_token);
-      console.log('Widget URL:', result.widget_url);
-      alert('Widget integration coming soon!');
-    } catch (error) {
-      console.error('Error connecting:', error);
-      alert('Erro ao conectar conta bancária');
-    } finally {
-      setSelectedConnector(null);
+  const formatBRL = (cents: number) => {
+    return (cents / 100).toLocaleString('pt-BR', {
+      style: 'currency',
+      currency: 'BRL',
+    });
+  };
+
+  const getAccountTypeLabel = (type: string) => {
+    switch (type) {
+      case 'checking':
+        return 'Conta Corrente';
+      case 'savings':
+        return 'Poupança';
+      case 'cash_wallet':
+        return 'Carteira Física';
+      case 'credit_card':
+        return 'Cartão de Crédito';
+      case 'investment':
+        return 'Investimentos';
+      default:
+        return 'Conta';
     }
   };
 
-  const renderConnector = (connector: any) => (
-    <TouchableOpacity
-      key={connector.id}
-      style={styles.connectorCard}
-      onPress={() => handleConnect(connector.id)}
-      disabled={connectTokenMutation.isPending && selectedConnector === connector.id}
-    >
-      <View style={styles.connectorHeader}>
-        <View style={styles.connectorLogo}>
-          <FontAwesome name="university" size={24} color={colors.primary} />
-        </View>
-        <View style={styles.connectorInfo}>
-          <Text style={styles.connectorName}>{connector.name}</Text>
-          <Text style={styles.connectorCountry}>{connector.country}</Text>
-        </View>
-        {connectTokenMutation.isPending && selectedConnector === connector.id ? (
-          <ActivityIndicator size="small" color={colors.primary} />
-        ) : (
-          <FontAwesome name="chevron-right" size={20} color={colors.textMuted} />
-        )}
-      </View>
-    </TouchableOpacity>
-  );
+  const getAccountIcon = (type: string) => {
+    switch (type) {
+      case 'checking':
+        return 'university';
+      case 'savings':
+        return 'piggy-bank' as any;
+      case 'cash_wallet':
+        return 'money';
+      case 'credit_card':
+        return 'credit-card';
+      case 'investment':
+        return 'line-chart';
+      default:
+        return 'bank';
+    }
+  };
+
+  const handleCreateAccount = async () => {
+    if (!accountName.trim()) {
+      setErrorMsg('Informe o nome da conta ou carteira.');
+      return;
+    }
+
+    const cleanBalance = initialBalance.replace(/\./g, '').replace(',', '.');
+    const numericBalance = cleanBalance ? parseFloat(cleanBalance) : 0;
+    if (isNaN(numericBalance)) {
+      setErrorMsg('Informe um valor de saldo válido.');
+      return;
+    }
+
+    const initial_balance_cents = Math.round(numericBalance * 100);
+
+    try {
+      await createAccountMutation.mutateAsync({
+        name: accountName.trim(),
+        account_type: accountType,
+        initial_balance_cents,
+      });
+      setIsModalOpen(false);
+      setAccountName('');
+      setInitialBalance('');
+      setErrorMsg(null);
+    } catch (err: any) {
+      setErrorMsg(err.response?.data?.message || 'Erro ao criar conta.');
+    }
+  };
 
   return (
     <View style={styles.container}>
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+        {/* Header */}
         <View style={styles.header}>
-          <Text style={styles.title}>Contas Bancárias</Text>
-          <Text style={styles.subtitle}>Conecte suas contas via Open Finance</Text>
+          <View>
+            <Text style={styles.title}>Contas e Carteiras</Text>
+            <Text style={styles.subtitle}>Gerencie suas contas manuais e carteiras de dinheiro</Text>
+          </View>
+          <TouchableOpacity style={styles.primaryButton} onPress={() => setIsModalOpen(true)}>
+            <FontAwesome name="plus" size={14} color={colors.white} />
+            <Text style={styles.primaryButtonText}>Nova Conta</Text>
+          </TouchableOpacity>
         </View>
 
-        <Card style={styles.infoCard}>
-          <FontAwesome name="info-circle" size={20} color={colors.info} />
-          <Text style={styles.infoText}>
-            Conecte suas contas bancárias usando Open Finance para importar transações automaticamente.
-          </Text>
-        </Card>
+        {/* Accounts List */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Suas Contas e Carteiras</Text>
 
-        <TouchableOpacity
-          style={styles.connectButton}
-          onPress={() => setShowConnectModal(true)}
-        >
-          <FontAwesome name="plus-circle" size={20} color={colors.primary} />
-          <Text style={styles.connectButtonText}>Conectar nova conta</Text>
-        </TouchableOpacity>
+          {isLoading ? (
+            <ActivityIndicator size="small" color={colors.primary} style={styles.loader} />
+          ) : isError ? (
+            <View style={styles.errorBox}>
+              <Text style={styles.errorText}>Erro ao carregar contas.</Text>
+              <TouchableOpacity onPress={() => refetch()}>
+                <Text style={styles.retryLink}>Tentar novamente</Text>
+              </TouchableOpacity>
+            </View>
+          ) : accounts && accounts.length > 0 ? (
+            accounts.map((acc: FinancialAccount) => (
+              <Card key={acc.id} style={styles.accountCard}>
+                <View style={styles.accountCardHeader}>
+                  <View style={styles.accountIconBox}>
+                    <FontAwesome name={getAccountIcon(acc.account_type)} size={18} color={colors.primary} />
+                  </View>
+                  <View style={styles.accountDetails}>
+                    <Text style={styles.accountName}>{acc.name}</Text>
+                    <Text style={styles.accountType}>{getAccountTypeLabel(acc.account_type)}</Text>
+                  </View>
+                  <View style={styles.balanceContainer}>
+                    <Text
+                      style={[
+                        styles.accountBalance,
+                        { color: acc.balance_cents >= 0 ? colors.income : colors.expense },
+                      ]}
+                    >
+                      {formatBRL(acc.balance_cents)}
+                    </Text>
+                  </View>
+                </View>
+              </Card>
+            ))
+          ) : (
+            <Card style={styles.emptyCard}>
+              <Text style={styles.emptyText}>Nenhuma conta cadastrada ainda.</Text>
+            </Card>
+          )}
+        </View>
 
-        {connectorsLoading ? (
-          <View style={styles.centered}>
-            <ActivityIndicator size="large" color={colors.primary} />
-          </View>
-        ) : (
-          <View style={styles.connectorsList}>
-            <Text style={styles.sectionTitle}>Bancos disponíveis</Text>
-            {connectors?.map(renderConnector)}
-          </View>
-        )}
+        {/* Open Finance Card (Future Availability) */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Open Finance</Text>
+          <Card style={styles.openFinanceCard}>
+            <View style={styles.ofIconBox}>
+              <FontAwesome name="bank" size={28} color={colors.primary} />
+            </View>
+            <View style={styles.ofContent}>
+              <Text style={styles.ofTitle}>Conexão Automática de Bancos</Text>
+              <Text style={styles.ofDescription}>
+                A sincronização automática de contas via Open Finance (Pluggy) estará disponível
+                futuramente. No momento, você pode utilizar suas contas e carteiras manuais com total
+                controle de receitas e despesas.
+              </Text>
+              <View style={styles.ofBadge}>
+                <FontAwesome name="clock-o" size={12} color={colors.info} />
+                <Text style={styles.ofBadgeText}>Em breve</Text>
+              </View>
+            </View>
+          </Card>
+        </View>
       </ScrollView>
 
-      <Modal
-        visible={showConnectModal}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setShowConnectModal(false)}
-      >
+      {/* Modal: Nova Conta */}
+      <Modal visible={isModalOpen} transparent animationType="slide">
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Conectar conta</Text>
-              <TouchableOpacity onPress={() => setShowConnectModal(false)}>
-                <FontAwesome name="times" size={24} color={colors.textPrimary} />
+              <Text style={styles.modalTitle}>Nova Conta ou Carteira</Text>
+              <TouchableOpacity onPress={() => setIsModalOpen(false)}>
+                <FontAwesome name="times" size={20} color={colors.textMuted} />
               </TouchableOpacity>
             </View>
-            <ScrollView style={styles.modalList}>
-              {connectors?.map(renderConnector)}
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <Text style={styles.inputLabel}>Nome da Conta / Carteira *</Text>
+              <TextInput
+                style={styles.modalInput}
+                placeholder="Ex: Carteira Dinheiro, Nubank, Banco do Brasil..."
+                placeholderTextColor={colors.textMuted}
+                value={accountName}
+                onChangeText={setAccountName}
+              />
+
+              <Text style={styles.inputLabel}>Tipo de Conta</Text>
+              <View style={styles.typeGrid}>
+                {[
+                  { key: 'cash_wallet', label: 'Carteira Física', icon: 'money' },
+                  { key: 'checking', label: 'Conta Corrente', icon: 'university' },
+                  { key: 'savings', label: 'Poupança', icon: 'star' },
+                  { key: 'investment', label: 'Investimento', icon: 'line-chart' },
+                ].map((item) => (
+                  <TouchableOpacity
+                    key={item.key}
+                    style={[
+                      styles.typeOption,
+                      accountType === item.key && styles.typeOptionActive,
+                    ]}
+                    onPress={() => setAccountType(item.key as any)}
+                  >
+                    <FontAwesome
+                      name={item.icon as any}
+                      size={14}
+                      color={accountType === item.key ? colors.primary : colors.textMuted}
+                    />
+                    <Text
+                      style={[
+                        styles.typeOptionText,
+                        accountType === item.key && styles.typeOptionTextActive,
+                      ]}
+                    >
+                      {item.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <Text style={styles.inputLabel}>Saldo Inicial (R$)</Text>
+              <TextInput
+                style={styles.modalInput}
+                placeholder="0,00"
+                placeholderTextColor={colors.textMuted}
+                keyboardType="numeric"
+                value={initialBalance}
+                onChangeText={setInitialBalance}
+              />
+
+              {errorMsg && <Text style={styles.errorBanner}>{errorMsg}</Text>}
+
+              <View style={styles.modalButtonsRow}>
+                <TouchableOpacity
+                  style={styles.cancelButton}
+                  onPress={() => setIsModalOpen(false)}
+                >
+                  <Text style={styles.cancelButtonText}>Cancelar</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.saveButton}
+                  onPress={handleCreateAccount}
+                  disabled={createAccountMutation.isPending}
+                >
+                  {createAccountMutation.isPending ? (
+                    <ActivityIndicator size="small" color={colors.white} />
+                  ) : (
+                    <Text style={styles.saveButtonText}>Criar Conta</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
             </ScrollView>
           </View>
         </View>
@@ -132,116 +284,256 @@ const styles = StyleSheet.create({
   },
   header: {
     padding: 16,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: '700',
-    color: colors.textPrimary,
-    marginBottom: 4,
-  },
-  subtitle: {
-    fontSize: 14,
-    color: colors.textMuted,
-  },
-  infoCard: {
-    margin: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: 'column',
     gap: 12,
   },
-  infoText: {
-    flex: 1,
-    fontSize: 14,
-    color: colors.textSecondary,
+  title: {
+    fontSize: 26,
+    fontWeight: '700',
+    color: colors.textPrimary,
   },
-  connectButton: {
+  subtitle: {
+    fontSize: 13,
+    color: colors.textMuted,
+    marginTop: 2,
+  },
+  primaryButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginHorizontal: 16,
-    marginBottom: 24,
-    paddingVertical: 14,
-    paddingHorizontal: 24,
-    backgroundColor: colors.primarySubtle,
-    borderRadius: 8,
-    borderWidth: 2,
-    borderColor: colors.primary,
-    gap: 8,
-  },
-  connectButtonText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: colors.primary,
-  },
-  connectorsList: {
+    gap: 6,
+    backgroundColor: colors.primary,
+    paddingVertical: 10,
     paddingHorizontal: 16,
+    borderRadius: 8,
+    alignSelf: 'flex-start',
+  },
+  primaryButtonText: {
+    color: colors.white,
+    fontWeight: '600',
+    fontSize: 13,
+  },
+  section: {
+    paddingHorizontal: 16,
+    marginBottom: 20,
   },
   sectionTitle: {
-    fontSize: 18,
+    fontSize: 15,
     fontWeight: '600',
-    color: colors.textPrimary,
-    marginBottom: 16,
+    color: colors.textSecondary,
+    marginBottom: 10,
   },
-  connectorCard: {
-    backgroundColor: colors.surface,
-    borderRadius: 12,
+  loader: {
+    marginVertical: 16,
+  },
+  errorBox: {
     padding: 16,
-    marginBottom: 12,
+    alignItems: 'center',
   },
-  connectorHeader: {
+  errorText: {
+    color: colors.expense,
+    fontSize: 14,
+    marginBottom: 6,
+  },
+  retryLink: {
+    color: colors.primary,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  accountCard: {
+    marginBottom: 10,
+    padding: 16,
+  },
+  accountCardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
   },
-  connectorLogo: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: colors.surfaceElevated,
+  accountIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.primarySubtle,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
   },
-  connectorInfo: {
+  accountDetails: {
     flex: 1,
   },
-  connectorName: {
+  accountName: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.textPrimary,
+  },
+  accountType: {
+    fontSize: 12,
+    color: colors.textMuted,
+    marginTop: 2,
+  },
+  balanceContainer: {
+    alignItems: 'flex-end',
+  },
+  accountBalance: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  emptyCard: {
+    padding: 20,
+    alignItems: 'center',
+  },
+  emptyText: {
+    color: colors.textMuted,
+    fontSize: 14,
+  },
+  openFinanceCard: {
+    padding: 18,
+    backgroundColor: colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  ofIconBox: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: colors.primarySubtle,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  ofContent: {
+    gap: 6,
+  },
+  ofTitle: {
     fontSize: 16,
     fontWeight: '600',
     color: colors.textPrimary,
-    marginBottom: 4,
   },
-  connectorCountry: {
-    fontSize: 12,
+  ofDescription: {
+    fontSize: 13,
     color: colors.textMuted,
+    lineHeight: 19,
   },
-  centered: {
-    paddingVertical: 32,
+  ofBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(6, 182, 212, 0.15)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    marginTop: 8,
   },
+  ofBadgeText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.info,
+  },
+  // Modal
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    backgroundColor: colors.overlay,
     justifyContent: 'flex-end',
   },
   modalContent: {
     backgroundColor: colors.surface,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
-    maxHeight: '80%',
+    padding: 20,
+    maxHeight: '85%',
   },
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    padding: 20,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    marginBottom: 16,
   },
   modalTitle: {
-    fontSize: 20,
-    fontWeight: '600',
+    fontSize: 18,
+    fontWeight: '700',
     color: colors.textPrimary,
   },
-  modalList: {
-    padding: 16,
+  inputLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
+    marginBottom: 6,
+    marginTop: 10,
+  },
+  modalInput: {
+    backgroundColor: colors.surfaceElevated,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    color: colors.textPrimary,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+  },
+  typeGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 10,
+  },
+  typeOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  typeOptionActive: {
+    backgroundColor: colors.primarySubtle,
+    borderColor: colors.primary,
+  },
+  typeOptionText: {
+    fontSize: 12,
+    color: colors.textMuted,
+  },
+  typeOptionTextActive: {
+    color: colors.primary,
+    fontWeight: '600',
+  },
+  errorBanner: {
+    color: colors.expense,
+    fontSize: 12,
+    marginTop: 10,
+    marginBottom: 6,
+  },
+  modalButtonsRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 20,
+    marginBottom: 10,
+  },
+  cancelButton: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 8,
+    backgroundColor: colors.surfaceElevated,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  cancelButtonText: {
+    color: colors.textMuted,
+    fontWeight: '600',
+    fontSize: 14,
+  },
+  saveButton: {
+    flex: 2,
+    paddingVertical: 12,
+    borderRadius: 8,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+  },
+  saveButtonText: {
+    color: colors.white,
+    fontWeight: '700',
+    fontSize: 14,
   },
 });

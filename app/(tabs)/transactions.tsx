@@ -8,25 +8,110 @@ import {
   StyleSheet,
   TouchableOpacity,
   ScrollView,
+  Modal,
+  TextInput,
+  Alert,
+  Platform,
 } from 'react-native';
 import { FontAwesome } from '@expo/vector-icons';
-import { useTransactions, useCategories, type Transaction } from '../../src/hooks/useTransactions';
+import {
+  useTransactions,
+  useCategories,
+  useCreateTransaction,
+  useUpdateTransaction,
+  useDeleteTransaction,
+  useCreateCategory,
+  type Transaction,
+  type Category,
+} from '../../src/hooks/useTransactions';
+import { useAccounts } from '../../src/hooks/useAccounts';
 import { colors } from '../../src/constants/theme';
 import { Card } from '../../src/components/ui/Card';
 
 type FilterType = 'ALL' | 'INCOME' | 'EXPENSE' | 'TRANSFER';
+
+const CATEGORY_ICONS = [
+  'tag',
+  'shopping-bag',
+  'cutlery',
+  'home',
+  'car',
+  'heart',
+  'book',
+  'film',
+  'briefcase',
+  'dollar',
+  'gift',
+  'plane',
+  'coffee',
+  'medkit',
+  'wrench',
+  'futbol-o',
+];
+
+const CATEGORY_COLORS = [
+  '#EF4444',
+  '#F59E0B',
+  '#10B981',
+  '#3B82F6',
+  '#8B5CF6',
+  '#EC4899',
+  '#14B8A6',
+  '#6366F1',
+  '#F97316',
+  '#64748B',
+];
 
 export default function TransactionsScreen() {
   const [filterType, setFilterType] = useState<FilterType>('ALL');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [showFilters, setShowFilters] = useState(false);
 
-  const { data: transactionsData, isLoading, isError, refetch } = useTransactions({
+  // Modals state
+  const [isTxModalVisible, setIsTxModalVisible] = useState(false);
+  const [isCatModalVisible, setIsCatModalVisible] = useState(false);
+  const [isDeleteModalVisible, setIsDeleteModalVisible] = useState(false);
+
+  // Editing transaction
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [deletingTx, setDeletingTx] = useState<Transaction | null>(null);
+
+  // Form states for Transaction
+  const [txType, setTxType] = useState<'income' | 'expense' | 'transfer'>('expense');
+  const [txAmount, setTxAmount] = useState('');
+  const [txDescription, setTxDescription] = useState('');
+  const [txCategoryId, setTxCategoryId] = useState<string | null>(null);
+  const [txAccountId, setTxAccountId] = useState<string | null>(null);
+  const [txDate, setTxDate] = useState(new Date().toISOString().split('T')[0]);
+  const [txNotes, setTxNotes] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+
+  // Form states for Category
+  const [catName, setCatName] = useState('');
+  const [catType, setCatType] = useState<'income' | 'expense'>('expense');
+  const [catIcon, setCatIcon] = useState('tag');
+  const [catColor, setCatColor] = useState('#3B82F6');
+  const [catError, setCatError] = useState<string | null>(null);
+
+  // Data fetching
+  const {
+    data: transactionsData,
+    isLoading,
+    isError,
+    refetch,
+  } = useTransactions({
     type: filterType === 'ALL' ? undefined : filterType.toLowerCase(),
     categoryId: selectedCategory || undefined,
   });
 
   const { data: categories } = useCategories();
+  const { data: accounts } = useAccounts();
+
+  // Mutations
+  const createTxMutation = useCreateTransaction();
+  const updateTxMutation = useUpdateTransaction();
+  const deleteTxMutation = useDeleteTransaction();
+  const createCatMutation = useCreateCategory();
 
   const transactions = transactionsData || [];
 
@@ -38,11 +123,12 @@ export default function TransactionsScreen() {
   };
 
   const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString('pt-BR', {
-      day: '2-digit',
-      month: '2-digit',
-      year: '2-digit',
-    });
+    if (!dateString) return '';
+    const parts = dateString.split('-');
+    if (parts.length === 3) {
+      return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    }
+    return new Date(dateString).toLocaleDateString('pt-BR');
   };
 
   const getIconForType = (type: string) => {
@@ -79,27 +165,172 @@ export default function TransactionsScreen() {
     .filter((t) => t.type === 'expense')
     .reduce((sum, t) => sum + t.amount_cents, 0);
 
+  // Open modal for new transaction
+  const handleOpenNewTx = () => {
+    setEditingTx(null);
+    setTxType('expense');
+    setTxAmount('');
+    setTxDescription('');
+    setTxCategoryId(null);
+    setTxAccountId(accounts && accounts.length > 0 ? accounts[0].id : null);
+    setTxDate(new Date().toISOString().split('T')[0]);
+    setTxNotes('');
+    setFormError(null);
+    setIsTxModalVisible(true);
+  };
+
+  // Open modal for editing transaction
+  const handleOpenEditTx = (tx: Transaction) => {
+    setEditingTx(tx);
+    setTxType(tx.type);
+    setTxAmount((tx.amount_cents / 100).toFixed(2).replace('.', ','));
+    setTxDescription(tx.description);
+    setTxCategoryId(tx.category_id || null);
+    setTxAccountId(tx.account_id || (accounts && accounts.length > 0 ? accounts[0].id : null));
+    setTxDate(tx.transaction_date);
+    setTxNotes(tx.notes || '');
+    setFormError(null);
+    setIsTxModalVisible(true);
+  };
+
+  // Confirm delete transaction
+  const handleOpenDeleteTx = (tx: Transaction) => {
+    setDeletingTx(tx);
+    setIsDeleteModalVisible(true);
+  };
+
+  // Save Transaction
+  const handleSaveTransaction = async () => {
+    if (!txDescription.trim()) {
+      setFormError('Informe a descrição do lançamento.');
+      return;
+    }
+
+    const cleanAmount = txAmount.replace(/\./g, '').replace(',', '.');
+    const numericAmount = parseFloat(cleanAmount);
+    if (isNaN(numericAmount) || numericAmount <= 0) {
+      setFormError('Informe um valor válido maior que zero.');
+      return;
+    }
+
+    const amount_cents = Math.round(numericAmount * 100);
+
+    try {
+      if (editingTx) {
+        await updateTxMutation.mutateAsync({
+          id: editingTx.id,
+          data: {
+            description: txDescription.trim(),
+            amount_cents,
+            type: txType,
+            category_id: txCategoryId || undefined,
+            account_id: txAccountId || undefined,
+            transaction_date: txDate,
+            notes: txNotes.trim() || undefined,
+          },
+        });
+      } else {
+        await createTxMutation.mutateAsync({
+          description: txDescription.trim(),
+          amount_cents,
+          type: txType,
+          category_id: txCategoryId || undefined,
+          account_id: txAccountId || undefined,
+          transaction_date: txDate,
+          notes: txNotes.trim() || undefined,
+        });
+      }
+      setIsTxModalVisible(false);
+    } catch (err: any) {
+      const msg = err.response?.data?.message || 'Erro ao salvar transação.';
+      setFormError(msg);
+    }
+  };
+
+  // Execute Delete
+  const handleConfirmDelete = async () => {
+    if (!deletingTx) return;
+    try {
+      await deleteTxMutation.mutateAsync(deletingTx.id);
+      setIsDeleteModalVisible(false);
+      setDeletingTx(null);
+    } catch (err: any) {
+      Alert.alert('Erro', 'Não foi possível excluir o lançamento.');
+    }
+  };
+
+  // Save Category
+  const handleSaveCategory = async () => {
+    if (!catName.trim()) {
+      setCatError('Informe o nome da categoria.');
+      return;
+    }
+
+    try {
+      const created = await createCatMutation.mutateAsync({
+        name: catName.trim(),
+        type: catType,
+        icon: catIcon,
+        color: catColor,
+      });
+      setIsCatModalVisible(false);
+      setCatName('');
+      setCatError(null);
+      // Auto select the newly created category in the transaction form if open
+      if (isTxModalVisible) {
+        setTxCategoryId(created.id);
+      }
+    } catch (err: any) {
+      const msg = err.response?.data?.message || 'Erro ao criar categoria.';
+      setCatError(msg);
+    }
+  };
+
   const renderItem = ({ item }: { item: Transaction }) => (
     <Card style={styles.transactionCard}>
       <View style={styles.transactionHeader}>
-        <View style={[styles.iconContainer, { backgroundColor: item.category_color || colors.surface }]}>
+        <View
+          style={[
+            styles.iconContainer,
+            { backgroundColor: item.category_color ? `${item.category_color}25` : colors.surfaceElevated },
+          ]}
+        >
           <FontAwesome
-            name={item.category_icon || getIconForType(item.type) as any}
-            size={20}
-            color={colors.textPrimary}
+            name={(item.category_icon as any) || getIconForType(item.type) as any}
+            size={18}
+            color={item.category_color || colors.primary}
           />
         </View>
+
         <View style={styles.transactionInfo}>
           <Text style={styles.transactionDescription}>{item.description}</Text>
           <Text style={styles.transactionMeta}>
-            {item.category_name || 'Sem categoria'} • {formatDate(item.transaction_date)}
+            {item.category_name || 'Sem categoria'} • {item.account_name || 'Carteira'} •{' '}
+            {formatDate(item.transaction_date)}
           </Text>
         </View>
-        <View style={styles.transactionAmountContainer}>
+
+        <View style={styles.transactionActions}>
           <Text style={[styles.transactionAmount, { color: getColorForType(item.type) }]}>
             {item.type === 'income' ? '+' : item.type === 'expense' ? '-' : ''}
             {formatBRL(item.amount_cents)}
           </Text>
+          <View style={styles.actionButtonsRow}>
+            <TouchableOpacity
+              style={styles.actionButton}
+              onPress={() => handleOpenEditTx(item)}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <FontAwesome name="pencil" size={15} color={colors.textMuted} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.actionButton}
+              onPress={() => handleOpenDeleteTx(item)}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <FontAwesome name="trash" size={15} color={colors.expense} />
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
     </Card>
@@ -139,6 +370,31 @@ export default function TransactionsScreen() {
   return (
     <View style={styles.container}>
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+        {/* Top Header with title and buttons */}
+        <View style={styles.header}>
+          <View>
+            <Text style={styles.pageTitle}>Transações</Text>
+            <Text style={styles.pageSubtitle}>Gerencie suas receitas e despesas</Text>
+          </View>
+          <View style={styles.headerButtonsRow}>
+            <TouchableOpacity
+              style={styles.secondaryButton}
+              onPress={() => {
+                setCatName('');
+                setCatError(null);
+                setIsCatModalVisible(true);
+              }}
+            >
+              <FontAwesome name="folder-open" size={14} color={colors.textPrimary} />
+              <Text style={styles.secondaryButtonText}>+ Categoria</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.primaryButton} onPress={handleOpenNewTx}>
+              <FontAwesome name="plus" size={14} color={colors.white} />
+              <Text style={styles.primaryButtonText}>Novo Lançamento</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
         {/* Summary Card */}
         <Card style={styles.summaryCard}>
           <Text style={styles.summaryTitle}>Resumo do período</Text>
@@ -181,33 +437,36 @@ export default function TransactionsScreen() {
         </View>
 
         {/* Category Filter */}
-        {categories && categories.length > 0 && (
-          <View style={styles.categoryFilterContainer}>
-            <TouchableOpacity
-              style={styles.categoryFilterToggle}
-              onPress={() => setShowFilters(!showFilters)}
-            >
-              <FontAwesome name="filter" size={16} color={colors.textMuted} />
-              <Text style={styles.categoryFilterToggleText}>
-                {selectedCategory ? 'Filtro por categoria ativo' : 'Filtrar por categoria'}
-              </Text>
-              <FontAwesome
-                name={showFilters ? 'chevron-up' : 'chevron-down'}
-                size={16}
-                color={colors.textMuted}
-              />
-            </TouchableOpacity>
-            {showFilters && (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoryList}>
-                <TouchableOpacity
-                  style={[styles.categoryChip, !selectedCategory && styles.categoryChipActive]}
-                  onPress={() => setSelectedCategory(null)}
-                >
-                  <Text style={[styles.categoryChipText, !selectedCategory && styles.categoryChipTextActive]}>
-                    Todas
-                  </Text>
-                </TouchableOpacity>
-                {categories.map((cat) => (
+        <View style={styles.categoryFilterContainer}>
+          <TouchableOpacity
+            style={styles.categoryFilterToggle}
+            onPress={() => setShowFilters(!showFilters)}
+          >
+            <FontAwesome name="filter" size={16} color={colors.textMuted} />
+            <Text style={styles.categoryFilterToggleText}>
+              {selectedCategory
+                ? `Categoria: ${categories?.find((c) => c.id === selectedCategory)?.name || 'Selecionada'}`
+                : 'Filtrar por categoria'}
+            </Text>
+            <FontAwesome
+              name={showFilters ? 'chevron-up' : 'chevron-down'}
+              size={14}
+              color={colors.textMuted}
+            />
+          </TouchableOpacity>
+
+          {showFilters && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoryList}>
+              <TouchableOpacity
+                style={[styles.categoryChip, !selectedCategory && styles.categoryChipActive]}
+                onPress={() => setSelectedCategory(null)}
+              >
+                <Text style={[styles.categoryChipText, !selectedCategory && styles.categoryChipTextActive]}>
+                  Todas
+                </Text>
+              </TouchableOpacity>
+              {categories &&
+                categories.map((cat) => (
                   <TouchableOpacity
                     key={cat.id}
                     style={[
@@ -217,7 +476,11 @@ export default function TransactionsScreen() {
                     ]}
                     onPress={() => setSelectedCategory(cat.id)}
                   >
-                    <FontAwesome name={cat.icon as any} size={14} color={selectedCategory === cat.id ? colors.primary : colors.textMuted} />
+                    <FontAwesome
+                      name={(cat.icon as any) || 'tag'}
+                      size={12}
+                      color={selectedCategory === cat.id ? colors.primary : cat.color || colors.textMuted}
+                    />
                     <Text
                       style={[
                         styles.categoryChipText,
@@ -228,16 +491,22 @@ export default function TransactionsScreen() {
                     </Text>
                   </TouchableOpacity>
                 ))}
-              </ScrollView>
-            )}
-          </View>
-        )}
+            </ScrollView>
+          )}
+        </View>
 
         {/* Transactions List */}
         {transactions.length === 0 ? (
           <View style={styles.emptyContainer}>
-            <FontAwesome name="inbox" size={64} color={colors.textMuted} />
-            <Text style={styles.emptyText}>Nenhuma transação encontrada</Text>
+            <FontAwesome name="inbox" size={56} color={colors.textMuted} />
+            <Text style={styles.emptyTitle}>Nenhum lançamento encontrado</Text>
+            <Text style={styles.emptySubtitle}>
+              Toque em "Novo Lançamento" para cadastrar sua primeira despesa ou receita.
+            </Text>
+            <TouchableOpacity style={styles.primaryButton} onPress={handleOpenNewTx}>
+              <FontAwesome name="plus" size={14} color={colors.white} />
+              <Text style={styles.primaryButtonText}>Adicionar Lançamento</Text>
+            </TouchableOpacity>
           </View>
         ) : (
           <FlatList
@@ -248,6 +517,366 @@ export default function TransactionsScreen() {
           />
         )}
       </ScrollView>
+
+      {/* MODAL: Nova / Editar Transação */}
+      <Modal visible={isTxModalVisible} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>
+                {editingTx ? 'Editar Lançamento' : 'Novo Lançamento'}
+              </Text>
+              <TouchableOpacity onPress={() => setIsTxModalVisible(false)}>
+                <FontAwesome name="times" size={20} color={colors.textMuted} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} style={styles.modalScroll}>
+              {/* Type Switcher */}
+              <View style={styles.typeSelectorContainer}>
+                <TouchableOpacity
+                  style={[styles.typeButton, txType === 'expense' && styles.typeButtonExpenseActive]}
+                  onPress={() => setTxType('expense')}
+                >
+                  <FontAwesome
+                    name="arrow-up"
+                    size={14}
+                    color={txType === 'expense' ? colors.white : colors.expense}
+                  />
+                  <Text
+                    style={[
+                      styles.typeButtonText,
+                      txType === 'expense' && styles.typeButtonTextActive,
+                    ]}
+                  >
+                    Despesa
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.typeButton, txType === 'income' && styles.typeButtonIncomeActive]}
+                  onPress={() => setTxType('income')}
+                >
+                  <FontAwesome
+                    name="arrow-down"
+                    size={14}
+                    color={txType === 'income' ? colors.white : colors.income}
+                  />
+                  <Text
+                    style={[
+                      styles.typeButtonText,
+                      txType === 'income' && styles.typeButtonTextActive,
+                    ]}
+                  >
+                    Receita
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Amount */}
+              <Text style={styles.inputLabel}>Valor (R$)</Text>
+              <TextInput
+                style={styles.modalInput}
+                placeholder="0,00"
+                placeholderTextColor={colors.textMuted}
+                keyboardType="numeric"
+                value={txAmount}
+                onChangeText={setTxAmount}
+              />
+
+              {/* Description */}
+              <Text style={styles.inputLabel}>Descrição *</Text>
+              <TextInput
+                style={styles.modalInput}
+                placeholder="Ex: Supermercado, Almoço, Salário..."
+                placeholderTextColor={colors.textMuted}
+                value={txDescription}
+                onChangeText={setTxDescription}
+              />
+
+              {/* Date */}
+              <Text style={styles.inputLabel}>Data (AAAA-MM-DD)</Text>
+              <TextInput
+                style={styles.modalInput}
+                placeholder="2026-10-19"
+                placeholderTextColor={colors.textMuted}
+                value={txDate}
+                onChangeText={setTxDate}
+              />
+
+              {/* Category Selection */}
+              <View style={styles.labelWithAction}>
+                <Text style={styles.inputLabel}>Categoria</Text>
+                <TouchableOpacity
+                  onPress={() => {
+                    setCatName('');
+                    setCatError(null);
+                    setCatType(txType === 'income' ? 'income' : 'expense');
+                    setIsCatModalVisible(true);
+                  }}
+                >
+                  <Text style={styles.linkText}>+ Criar Categoria</Text>
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                <TouchableOpacity
+                  style={[styles.chipItem, !txCategoryId && styles.chipItemActive]}
+                  onPress={() => setTxCategoryId(null)}
+                >
+                  <Text style={[styles.chipText, !txCategoryId && styles.chipTextActive]}>
+                    Sem Categoria
+                  </Text>
+                </TouchableOpacity>
+                {categories &&
+                  categories
+                    .filter((c) => c.type === txType || c.type === 'transfer')
+                    .map((cat) => (
+                      <TouchableOpacity
+                        key={cat.id}
+                        style={[
+                          styles.chipItem,
+                          txCategoryId === cat.id && styles.chipItemActive,
+                          { borderColor: cat.color },
+                        ]}
+                        onPress={() => setTxCategoryId(cat.id)}
+                      >
+                        <FontAwesome
+                          name={(cat.icon as any) || 'tag'}
+                          size={12}
+                          color={txCategoryId === cat.id ? colors.primary : cat.color}
+                        />
+                        <Text
+                          style={[
+                            styles.chipText,
+                            txCategoryId === cat.id && styles.chipTextActive,
+                          ]}
+                        >
+                          {cat.name}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+              </ScrollView>
+
+              {/* Account Selection */}
+              {accounts && accounts.length > 0 && (
+                <>
+                  <Text style={styles.inputLabel}>Conta / Carteira</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                    {accounts.map((acc) => (
+                      <TouchableOpacity
+                        key={acc.id}
+                        style={[
+                          styles.chipItem,
+                          txAccountId === acc.id && styles.chipItemActive,
+                        ]}
+                        onPress={() => setTxAccountId(acc.id)}
+                      >
+                        <FontAwesome
+                          name="bank"
+                          size={12}
+                          color={txAccountId === acc.id ? colors.primary : colors.textMuted}
+                        />
+                        <Text
+                          style={[
+                            styles.chipText,
+                            txAccountId === acc.id && styles.chipTextActive,
+                          ]}
+                        >
+                          {acc.name}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                </>
+              )}
+
+              {/* Notes */}
+              <Text style={styles.inputLabel}>Observações (opcional)</Text>
+              <TextInput
+                style={[styles.modalInput, styles.notesInput]}
+                placeholder="Anotações adicionais..."
+                placeholderTextColor={colors.textMuted}
+                multiline
+                numberOfLines={2}
+                value={txNotes}
+                onChangeText={setTxNotes}
+              />
+
+              {formError && <Text style={styles.errorBanner}>{formError}</Text>}
+
+              <View style={styles.modalButtonsRow}>
+                <TouchableOpacity
+                  style={styles.cancelButton}
+                  onPress={() => setIsTxModalVisible(false)}
+                >
+                  <Text style={styles.cancelButtonText}>Cancelar</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.saveButton}
+                  onPress={handleSaveTransaction}
+                  disabled={createTxMutation.isPending || updateTxMutation.isPending}
+                >
+                  {createTxMutation.isPending || updateTxMutation.isPending ? (
+                    <ActivityIndicator size="small" color={colors.white} />
+                  ) : (
+                    <Text style={styles.saveButtonText}>
+                      {editingTx ? 'Salvar Alterações' : 'Adicionar'}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* MODAL: Nova Categoria */}
+      <Modal visible={isCatModalVisible} transparent animationType="fade">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Nova Categoria</Text>
+              <TouchableOpacity onPress={() => setIsCatModalVisible(false)}>
+                <FontAwesome name="times" size={20} color={colors.textMuted} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} style={styles.modalScroll}>
+              <Text style={styles.inputLabel}>Nome da Categoria *</Text>
+              <TextInput
+                style={styles.modalInput}
+                placeholder="Ex: Freelance, Academia, Assinatura..."
+                placeholderTextColor={colors.textMuted}
+                value={catName}
+                onChangeText={setCatName}
+              />
+
+              <Text style={styles.inputLabel}>Tipo</Text>
+              <View style={styles.typeSelectorContainer}>
+                <TouchableOpacity
+                  style={[styles.typeButton, catType === 'expense' && styles.typeButtonExpenseActive]}
+                  onPress={() => setCatType('expense')}
+                >
+                  <Text
+                    style={[
+                      styles.typeButtonText,
+                      catType === 'expense' && styles.typeButtonTextActive,
+                    ]}
+                  >
+                    Despesa
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.typeButton, catType === 'income' && styles.typeButtonIncomeActive]}
+                  onPress={() => setCatType('income')}
+                >
+                  <Text
+                    style={[
+                      styles.typeButtonText,
+                      catType === 'income' && styles.typeButtonTextActive,
+                    ]}
+                  >
+                    Receita
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <Text style={styles.inputLabel}>Ícone</Text>
+              <View style={styles.iconGrid}>
+                {CATEGORY_ICONS.map((iconName) => (
+                  <TouchableOpacity
+                    key={iconName}
+                    style={[styles.iconChoice, catIcon === iconName && styles.iconChoiceActive]}
+                    onPress={() => setCatIcon(iconName)}
+                  >
+                    <FontAwesome
+                      name={iconName as any}
+                      size={18}
+                      color={catIcon === iconName ? colors.primary : colors.textPrimary}
+                    />
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <Text style={styles.inputLabel}>Cor</Text>
+              <View style={styles.colorGrid}>
+                {CATEGORY_COLORS.map((hex) => (
+                  <TouchableOpacity
+                    key={hex}
+                    style={[
+                      styles.colorChoice,
+                      { backgroundColor: hex },
+                      catColor === hex && styles.colorChoiceActive,
+                    ]}
+                    onPress={() => setCatColor(hex)}
+                  />
+                ))}
+              </View>
+
+              {catError && <Text style={styles.errorBanner}>{catError}</Text>}
+
+              <View style={styles.modalButtonsRow}>
+                <TouchableOpacity
+                  style={styles.cancelButton}
+                  onPress={() => setIsCatModalVisible(false)}
+                >
+                  <Text style={styles.cancelButtonText}>Cancelar</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.saveButton}
+                  onPress={handleSaveCategory}
+                  disabled={createCatMutation.isPending}
+                >
+                  {createCatMutation.isPending ? (
+                    <ActivityIndicator size="small" color={colors.white} />
+                  ) : (
+                    <Text style={styles.saveButtonText}>Criar Categoria</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* MODAL: Confirmar Exclusão */}
+      <Modal visible={isDeleteModalVisible} transparent animationType="fade">
+        <View style={styles.modalOverlay}>
+          <View style={styles.deleteDialog}>
+            <FontAwesome name="exclamation-triangle" size={36} color={colors.expense} />
+            <Text style={styles.deleteTitle}>Excluir Lançamento?</Text>
+            <Text style={styles.deleteMessage}>
+              Tem certeza que deseja excluir "{deletingTx?.description}" no valor de{' '}
+              {deletingTx ? formatBRL(deletingTx.amount_cents) : ''}? O saldo da conta será recalculado
+              automaticamente.
+            </Text>
+
+            <View style={styles.modalButtonsRow}>
+              <TouchableOpacity
+                style={styles.cancelButton}
+                onPress={() => setIsDeleteModalVisible(false)}
+              >
+                <Text style={styles.cancelButtonText}>Cancelar</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.deleteConfirmButton}
+                onPress={handleConfirmDelete}
+                disabled={deleteTxMutation.isPending}
+              >
+                {deleteTxMutation.isPending ? (
+                  <ActivityIndicator size="small" color={colors.white} />
+                ) : (
+                  <Text style={styles.deleteConfirmText}>Excluir</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -282,19 +911,73 @@ const styles = StyleSheet.create({
     color: colors.white,
     fontWeight: '600',
   },
+  header: {
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 8,
+    flexDirection: 'column',
+    gap: 12,
+  },
+  pageTitle: {
+    fontSize: 26,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  pageSubtitle: {
+    fontSize: 13,
+    color: colors.textMuted,
+    marginTop: 2,
+  },
+  headerButtonsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  primaryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.primary,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    alignSelf: 'flex-start',
+  },
+  primaryButtonText: {
+    color: colors.white,
+    fontWeight: '600',
+    fontSize: 13,
+  },
+  secondaryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 8,
+    alignSelf: 'flex-start',
+  },
+  secondaryButtonText: {
+    color: colors.textPrimary,
+    fontWeight: '600',
+    fontSize: 13,
+  },
   summaryCard: {
-    margin: 16,
+    marginHorizontal: 16,
+    marginBottom: 16,
   },
   summaryTitle: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '600',
     color: colors.textPrimary,
-    marginBottom: 16,
+    marginBottom: 14,
   },
   summaryRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 16,
+    marginBottom: 14,
   },
   summaryItem: {
     flex: 1,
@@ -311,7 +994,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   summaryValue: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '700',
     marginTop: 4,
   },
@@ -319,71 +1002,74 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingTop: 16,
+    paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },
   balanceLabel: {
-    fontSize: 14,
+    fontSize: 13,
     color: colors.textMuted,
   },
   balanceValue: {
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: '700',
   },
   filterContainer: {
     flexDirection: 'row',
     paddingHorizontal: 16,
-    marginBottom: 16,
+    marginBottom: 12,
     gap: 8,
   },
   filterButton: {
     flex: 1,
     paddingVertical: 8,
-    paddingHorizontal: 12,
     borderRadius: 8,
     backgroundColor: colors.surface,
     alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
   },
   filterButtonActive: {
     backgroundColor: colors.primary,
+    borderColor: colors.primary,
   },
   filterButtonText: {
-    fontSize: 12,
+    fontSize: 11,
     color: colors.textMuted,
     fontWeight: '500',
   },
   filterButtonTextActive: {
     color: colors.white,
+    fontWeight: '600',
   },
   categoryFilterContainer: {
-    marginBottom: 16,
+    marginBottom: 12,
   },
   categoryFilterToggle: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 8,
     gap: 8,
   },
   categoryFilterToggleText: {
     flex: 1,
-    fontSize: 14,
+    fontSize: 13,
     color: colors.textMuted,
   },
   categoryList: {
     paddingHorizontal: 16,
-    marginTop: 8,
+    marginTop: 4,
   },
   categoryChip: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 20,
+    paddingVertical: 6,
+    borderRadius: 18,
     backgroundColor: colors.surface,
-    borderWidth: 2,
-    borderColor: 'transparent',
+    borderWidth: 1,
+    borderColor: colors.border,
     marginRight: 8,
     gap: 6,
   },
@@ -402,15 +1088,16 @@ const styles = StyleSheet.create({
   transactionCard: {
     marginHorizontal: 16,
     marginBottom: 8,
+    padding: 14,
   },
   transactionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   iconContainer: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
@@ -419,29 +1106,274 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   transactionDescription: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '600',
     color: colors.textPrimary,
-    marginBottom: 4,
+    marginBottom: 3,
   },
   transactionMeta: {
+    fontSize: 11,
+    color: colors.textMuted,
+  },
+  transactionActions: {
+    alignItems: 'flex-end',
+    gap: 6,
+  },
+  transactionAmount: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  actionButtonsRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  actionButton: {
+    padding: 4,
+  },
+  emptyContainer: {
+    paddingVertical: 56,
+    paddingHorizontal: 24,
+    alignItems: 'center',
+  },
+  emptyTitle: {
+    marginTop: 16,
+    fontSize: 17,
+    fontWeight: '600',
+    color: colors.textPrimary,
+  },
+  emptySubtitle: {
+    marginTop: 6,
+    fontSize: 13,
+    color: colors.textMuted,
+    textAlign: 'center',
+    marginBottom: 20,
+  },
+  // Modals
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: colors.overlay,
+    justifyContent: 'flex-end',
+  },
+  modalContent: {
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 20,
+    maxHeight: '90%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  modalScroll: {
+    maxHeight: 520,
+  },
+  typeSelectorContainer: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 14,
+  },
+  typeButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    borderRadius: 8,
+    backgroundColor: colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  typeButtonExpenseActive: {
+    backgroundColor: colors.expense,
+    borderColor: colors.expense,
+  },
+  typeButtonIncomeActive: {
+    backgroundColor: colors.income,
+    borderColor: colors.income,
+  },
+  typeButtonText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textMuted,
+  },
+  typeButtonTextActive: {
+    color: colors.white,
+  },
+  inputLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
+    marginBottom: 6,
+    marginTop: 10,
+  },
+  labelWithAction: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  linkText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.primary,
+  },
+  modalInput: {
+    backgroundColor: colors.surfaceElevated,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    color: colors.textPrimary,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+  },
+  notesInput: {
+    minHeight: 60,
+    textAlignVertical: 'top',
+  },
+  chipRow: {
+    marginBottom: 10,
+  },
+  chipItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 16,
+    backgroundColor: colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginRight: 8,
+  },
+  chipItemActive: {
+    backgroundColor: colors.primarySubtle,
+    borderColor: colors.primary,
+  },
+  chipText: {
     fontSize: 12,
     color: colors.textMuted,
   },
-  transactionAmountContainer: {
-    alignItems: 'flex-end',
+  chipTextActive: {
+    color: colors.primary,
+    fontWeight: '600',
   },
-  transactionAmount: {
-    fontSize: 16,
-    fontWeight: '700',
+  errorBanner: {
+    color: colors.expense,
+    fontSize: 12,
+    marginTop: 10,
+    marginBottom: 6,
   },
-  emptyContainer: {
-    paddingVertical: 64,
+  modalButtonsRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 20,
+    marginBottom: 10,
+  },
+  cancelButton: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 8,
+    backgroundColor: colors.surfaceElevated,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  cancelButtonText: {
+    color: colors.textMuted,
+    fontWeight: '600',
+    fontSize: 14,
+  },
+  saveButton: {
+    flex: 2,
+    paddingVertical: 12,
+    borderRadius: 8,
+    backgroundColor: colors.primary,
     alignItems: 'center',
   },
-  emptyText: {
-    marginTop: 16,
-    fontSize: 16,
+  saveButtonText: {
+    color: colors.white,
+    fontWeight: '700',
+    fontSize: 14,
+  },
+  iconGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginBottom: 10,
+  },
+  iconChoice: {
+    width: 40,
+    height: 40,
+    borderRadius: 8,
+    backgroundColor: colors.surfaceElevated,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  iconChoiceActive: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primarySubtle,
+  },
+  colorGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginBottom: 10,
+  },
+  colorChoice: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  colorChoiceActive: {
+    borderColor: colors.white,
+    transform: [{ scale: 1.15 }],
+  },
+  deleteDialog: {
+    backgroundColor: colors.surface,
+    borderRadius: 16,
+    padding: 24,
+    marginHorizontal: 20,
+    alignItems: 'center',
+    alignSelf: 'center',
+    width: '90%',
+  },
+  deleteTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: colors.textPrimary,
+    marginTop: 12,
+    marginBottom: 8,
+  },
+  deleteMessage: {
+    fontSize: 13,
     color: colors.textMuted,
+    textAlign: 'center',
+    lineHeight: 18,
+    marginBottom: 16,
+  },
+  deleteConfirmButton: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 8,
+    backgroundColor: colors.expense,
+    alignItems: 'center',
+  },
+  deleteConfirmText: {
+    color: colors.white,
+    fontWeight: '700',
+    fontSize: 14,
   },
 });

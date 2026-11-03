@@ -1,26 +1,69 @@
 // src/hooks/useTransactions.ts
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../api/client';
 
 export interface Transaction {
   id: string;
-  description?: string;
+  account_id?: string;
+  destination_account_id?: string | null;
+  description: string;
   amount_cents: number;
   type: 'income' | 'expense' | 'transfer';
   transaction_date: string;
-  category_id?: string;
-  category_name?: string;
-  category_icon?: string;
-  category_color?: string;
-  account_name?: string;
+  settlement_date?: string | null;
+  status?: string;
+  category_id?: string | null;
+  category_name?: string | null;
+  category_icon?: string | null;
+  category_color?: string | null;
+  account_name?: string | null;
+  notes?: string | null;
 }
 
-interface Category {
+export interface Category {
   id: string;
   name: string;
   icon: string;
   color: string;
-  type: string;
+  type: 'income' | 'expense' | 'transfer';
+  is_system_default: boolean;
+  parent_id?: string | null;
+}
+
+export interface CreateTransactionInput {
+  account_id?: string;
+  destination_account_id?: string;
+  category_id?: string;
+  amount_cents: number;
+  type: 'income' | 'expense' | 'transfer';
+  description: string;
+  transaction_date?: string;
+  notes?: string;
+}
+
+export interface UpdateTransactionInput {
+  account_id?: string;
+  category_id?: string;
+  amount_cents?: number;
+  type?: 'income' | 'expense' | 'transfer';
+  description?: string;
+  transaction_date?: string;
+  notes?: string;
+}
+
+export interface CreateCategoryInput {
+  name: string;
+  icon?: string;
+  color?: string;
+  type: 'income' | 'expense' | 'transfer';
+  parent_id?: string;
+}
+
+export interface UpdateCategoryInput {
+  name?: string;
+  icon?: string;
+  color?: string;
+  type?: 'income' | 'expense' | 'transfer';
 }
 
 export const useTransactions = (filters?: {
@@ -42,17 +85,102 @@ export const useTransactions = (filters?: {
       const response = await api.get(url);
       return response.data;
     },
-    staleTime: 2 * 60 * 1000, // 2 minutes
+    staleTime: 2 * 60 * 1000,
   });
 };
 
-export const useCategories = () => {
+export const useCategories = (type?: string) => {
   return useQuery<Category[]>({
-    queryKey: ['categories'],
+    queryKey: ['categories', type],
     queryFn: async () => {
-      const response = await api.get('/api/v1/categories');
+      const url = type ? `/api/v1/categories?type=${type}` : '/api/v1/categories';
+      const response = await api.get(url);
       return response.data;
     },
-    staleTime: 10 * 60 * 1000, // 10 minutes
+    staleTime: 5 * 60 * 1000,
+  });
+};
+
+export const useCreateTransaction = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (data: CreateTransactionInput) => {
+      const response = await api.post('/api/v1/transactions', data);
+      return response.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['accounts'] });
+    },
+  });
+};
+
+export const useUpdateTransaction = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, data }: { id: string; data: UpdateTransactionInput }) => {
+      const response = await api.put(`/api/v1/transactions/${id}`, data);
+      return response.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['accounts'] });
+    },
+  });
+};
+
+export const useDeleteTransaction = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      await api.delete(`/api/v1/transactions/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['accounts'] });
+    },
+  });
+};
+
+export const useCreateCategory = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (data: CreateCategoryInput) => {
+      const response = await api.post('/api/v1/categories', data);
+      return response.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['categories'] });
+    },
+  });
+};
+
+export const useUpdateCategory = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, data }: { id: string; data: UpdateCategoryInput }) => {
+      const response = await api.put(`/api/v1/categories/${id}`, data);
+      return response.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['categories'] });
+      queryClient.invalidateQueries({ queryKey: ['transactions'] });
+    },
+  });
+};
+
+export const useDeleteCategory = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      await api.delete(`/api/v1/categories/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['categories'] });
+      queryClient.invalidateQueries({ queryKey: ['transactions'] });
+    },
   });
 };
