@@ -36,6 +36,16 @@ export const colors = {
 
   // Overlays
   overlay: "rgba(0, 0, 0, 0.7)",
+
+  // Common & UI Elements
+  white: "#FFFFFF",
+  danger: "#EF4444",
+  secondary: "#6366F1",
+  gray300: "#D1D5DB",
+  gray500: "#6B7280",
+  gray600: "#4B5563",
+  gray700: "#374151",
+  gray800: "#1F2937",
 };
 
 export const spacing = {

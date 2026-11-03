@@ -91,7 +91,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     setState({ accessToken: null, refreshToken: null, user: null, loading: false });
   };
 
-  const loginWithGoogle = async () => {
+  const loginWithGoogle = async (): Promise<void> => {
     try {
       if (Platform.OS === 'web') {
         // Web: Use popup window for OAuth
@@ -106,14 +106,15 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
         const popup = window.open(authUrl.toString(), 'google-auth', 'width=500,height=600');
 
-        return new Promise((resolve, reject) => {
+        return new Promise<void>((resolve, reject) => {
           const checkPopup = setInterval(() => {
             if (!popup || popup.closed) {
               clearInterval(checkPopup);
               reject(new Error('Popup closed'));
+              return;
             }
             try {
-              if (popup.location.href.includes(redirectUri)) {
+              if (popup && popup.location && popup.location.href.includes(redirectUri)) {
                 clearInterval(checkPopup);
                 const url = new URL(popup.location.href);
                 const idToken = url.hash.substring(1).split('&').find((p) => p.startsWith('id_token='))?.split('=')[1];
