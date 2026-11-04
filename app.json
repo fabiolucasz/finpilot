@@ -6,9 +6,6 @@
     "orientation": "portrait",
     "scheme": "finpilot",
     "userInterfaceStyle": "dark",
-    "splash": {
-      "backgroundColor": "#0B0F19"
-    },
     "ios": {
       "supportsTablet": true
     },
@@ -16,8 +13,7 @@
       "adaptiveIcon": {
         "backgroundColor": "#0B0F19"
       },
-      "package": "com.fabiolucasz.finpilot",
-      "newArchEnabled": false
+      "package": "com.fabiolucasz.finpilot"
     },
     "web": {
       "bundler": "metro"
