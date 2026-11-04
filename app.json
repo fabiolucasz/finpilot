@@ -15,7 +15,9 @@
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#0B0F19"
-      }
+      },
+      "package": "com.fabiolucasz.finpilot",
+      "newArchEnabled": false
     },
     "web": {
       "bundler": "metro"
@@ -23,6 +25,14 @@
     "plugins": [
       "expo-router",
       "expo-web-browser"
-    ]
+    ],
+    "extra": {
+      "router": {
+        "origin": false
+      },
+      "eas": {
+        "projectId": "9111b55c-49b6-44a0-9828-55b6b72ba817"
+      }
+    }
   }
 }

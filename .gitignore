@@ -156,6 +156,15 @@ expo-env.d.ts
 .expo-shared/
 # @end expo-cli
 
+# Expo EAS Build
+.expo-shared/
+.expo-local/
+
+# Native folders (if using Prebuild)
+# Uncomment if you want to use Prebuild instead of CNG
+android/
+# ios/
+
 # Temporary files
 *.tmp
 tsconfig.json.*

@@ -1,0 +1,21 @@
+{
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal"
+    },
+    "preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "node": "22.13.0"
+    },
+    "production": {
+      "android": {
+        "buildType": "apk"
+      },
+      "node": "22.13.0"
+    }
+  }
+}
