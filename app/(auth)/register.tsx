@@ -20,6 +20,14 @@ export default function RegisterScreen() {
       setError('Preencha todos os campos');
       return;
     }
+    if (fullName.trim().length < 2) {
+      setError('Nome deve ter pelo menos 2 caracteres');
+      return;
+    }
+    if (password.length < 8) {
+      setError('Senha deve ter pelo menos 8 caracteres');
+      return;
+    }
     if (password !== confirmPassword) {
       setError('As senhas não coincidem');
       return;
@@ -28,13 +36,14 @@ export default function RegisterScreen() {
       setLoading(true);
       setError('');
       await api.post('/api/v1/auth/register', {
-        email,
+        email: email.trim().toLowerCase(),
         password,
-        full_name: fullName,
+        full_name: fullName.trim(),
       });
       router.replace('/(auth)/login');
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Erro ao criar conta');
+      const errorMessage = err.response?.data?.detail || 'Erro ao criar conta';
+      setError(errorMessage);
     } finally {
       setLoading(false);
     }
