@@ -82,6 +82,7 @@ export default function TransactionsScreen() {
   const [txDescription, setTxDescription] = useState('');
   const [txCategoryId, setTxCategoryId] = useState<string | null>(null);
   const [txAccountId, setTxAccountId] = useState<string | null>(null);
+  const [txDestinationAccountId, setTxDestinationAccountId] = useState<string | null>(null);
   const [txDate, setTxDate] = useState(new Date().toISOString().split('T')[0]);
   const [txNotes, setTxNotes] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
@@ -213,6 +214,22 @@ export default function TransactionsScreen() {
       return;
     }
 
+    // Validation for transfers
+    if (txType === 'transfer') {
+      if (!txAccountId) {
+        setFormError('Selecione a conta de origem.');
+        return;
+      }
+      if (!txDestinationAccountId) {
+        setFormError('Selecione a conta de destino.');
+        return;
+      }
+      if (txAccountId === txDestinationAccountId) {
+        setFormError('As contas de origem e destino devem ser diferentes.');
+        return;
+      }
+    }
+
     const amount_cents = Math.round(numericAmount * 100);
 
     try {
@@ -225,6 +242,7 @@ export default function TransactionsScreen() {
             type: txType,
             category_id: txCategoryId || undefined,
             account_id: txAccountId || undefined,
+            ...(txType === 'transfer' && txDestinationAccountId ? { destination_account_id: txDestinationAccountId } : {}),
             transaction_date: txDate,
             notes: txNotes.trim() || undefined,
           },
@@ -236,6 +254,7 @@ export default function TransactionsScreen() {
           type: txType,
           category_id: txCategoryId || undefined,
           account_id: txAccountId || undefined,
+          ...(txType === 'transfer' && txDestinationAccountId ? { destination_account_id: txDestinationAccountId } : {}),
           transaction_date: txDate,
           notes: txNotes.trim() || undefined,
         });
@@ -571,6 +590,25 @@ export default function TransactionsScreen() {
                     Receita
                   </Text>
                 </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.typeButton, txType === 'transfer' && styles.typeButtonTransferActive]}
+                  onPress={() => setTxType('transfer')}
+                >
+                  <FontAwesome
+                    name="arrow-right"
+                    size={14}
+                    color={txType === 'transfer' ? colors.white : colors.primary}
+                  />
+                  <Text
+                    style={[
+                      styles.typeButtonText,
+                      txType === 'transfer' && styles.typeButtonTextActive,
+                    ]}
+                  >
+                    Transferência
+                  </Text>
+                </TouchableOpacity>
               </View>
 
               {/* Amount */}
@@ -604,49 +642,51 @@ export default function TransactionsScreen() {
                 onChangeText={setTxDate}
               />
 
-              {/* Category Selection */}
-              <View style={styles.labelWithAction}>
-                <Text style={styles.inputLabel}>Categoria</Text>
-                <TouchableOpacity
-                  onPress={() => {
-                    setCatName('');
-                    setCatError(null);
-                    setCatType(txType === 'income' ? 'income' : 'expense');
-                    setIsCatModalVisible(true);
-                  }}
-                >
-                  <Text style={styles.linkText}>+ Criar Categoria</Text>
-                </TouchableOpacity>
-              </View>
+              {/* Category Selection - Hide for transfers */}
+              {txType !== 'transfer' && (
+                <>
+                  <View style={styles.labelWithAction}>
+                    <Text style={styles.inputLabel}>Categoria</Text>
+                    <TouchableOpacity
+                      onPress={() => {
+                        setCatName('');
+                        setCatError(null);
+                        setCatType(txType === 'income' ? 'income' : 'expense');
+                        setIsCatModalVisible(true);
+                      }}
+                    >
+                      <Text style={styles.linkText}>+ Criar Categoria</Text>
+                    </TouchableOpacity>
+                  </View>
 
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-                <TouchableOpacity
-                  style={[styles.chipItem, !txCategoryId && styles.chipItemActive]}
-                  onPress={() => setTxCategoryId(null)}
-                >
-                  <Text style={[styles.chipText, !txCategoryId && styles.chipTextActive]}>
-                    Sem Categoria
-                  </Text>
-                </TouchableOpacity>
-                {categories &&
-                  categories
-                    .filter((c) => c.type === txType || c.type === 'transfer')
-                    .map((cat) => (
-                      <TouchableOpacity
-                        key={cat.id}
-                        style={[
-                          styles.chipItem,
-                          txCategoryId === cat.id && styles.chipItemActive,
-                          { borderColor: cat.color },
-                        ]}
-                        onPress={() => setTxCategoryId(cat.id)}
-                      >
-                        <FontAwesome
-                          name={(cat.icon as any) || 'tag'}
-                          size={12}
-                          color={txCategoryId === cat.id ? colors.primary : cat.color}
-                        />
-                        <Text
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                    <TouchableOpacity
+                      style={[styles.chipItem, !txCategoryId && styles.chipItemActive]}
+                      onPress={() => setTxCategoryId(null)}
+                    >
+                      <Text style={[styles.chipText, !txCategoryId && styles.chipTextActive]}>
+                        Sem Categoria
+                      </Text>
+                    </TouchableOpacity>
+                    {categories &&
+                      categories
+                        .filter((c) => c.type === txType || c.type === 'transfer')
+                        .map((cat) => (
+                          <TouchableOpacity
+                            key={cat.id}
+                            style={[
+                              styles.chipItem,
+                              txCategoryId === cat.id && styles.chipItemActive,
+                              { borderColor: cat.color },
+                            ]}
+                            onPress={() => setTxCategoryId(cat.id)}
+                          >
+                            <FontAwesome
+                              name={(cat.icon as any) || 'tag'}
+                              size={12}
+                              color={txCategoryId === cat.id ? colors.primary : cat.color}
+                            />
+                            <Text
                           style={[
                             styles.chipText,
                             txCategoryId === cat.id && styles.chipTextActive,
@@ -656,7 +696,9 @@ export default function TransactionsScreen() {
                         </Text>
                       </TouchableOpacity>
                     ))}
-              </ScrollView>
+                  </ScrollView>
+                </>
+              )}
 
               {/* Account Selection */}
               {accounts && accounts.length > 0 && (
@@ -681,6 +723,40 @@ export default function TransactionsScreen() {
                           style={[
                             styles.chipText,
                             txAccountId === acc.id && styles.chipTextActive,
+                          ]}
+                        >
+                          {acc.name}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                </>
+              )}
+
+              {/* Destination Account Selection - Only for transfers */}
+              {txType === 'transfer' && accounts && accounts.length > 0 && (
+                <>
+                  <Text style={styles.inputLabel}>Conta de Destino</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                    {accounts.map((acc) => (
+                      <TouchableOpacity
+                        key={acc.id}
+                        style={[
+                          styles.chipItem,
+                          txDestinationAccountId === acc.id && styles.chipItemActive,
+                        ]}
+                        onPress={() => setTxDestinationAccountId(acc.id)}
+                        disabled={txAccountId === acc.id}
+                      >
+                        <FontAwesome
+                          name="bank"
+                          size={12}
+                          color={txDestinationAccountId === acc.id ? colors.primary : colors.textMuted}
+                        />
+                        <Text
+                          style={[
+                            styles.chipText,
+                            txDestinationAccountId === acc.id && styles.chipTextActive,
                           ]}
                         >
                           {acc.name}
@@ -1199,6 +1275,10 @@ const styles = StyleSheet.create({
   typeButtonIncomeActive: {
     backgroundColor: colors.income,
     borderColor: colors.income,
+  },
+  typeButtonTransferActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
   },
   typeButtonText: {
     fontSize: 13,

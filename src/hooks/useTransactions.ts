@@ -43,6 +43,7 @@ export interface CreateTransactionInput {
 
 export interface UpdateTransactionInput {
   account_id?: string;
+  destination_account_id?: string;
   category_id?: string;
   amount_cents?: number;
   type?: 'income' | 'expense' | 'transfer';
