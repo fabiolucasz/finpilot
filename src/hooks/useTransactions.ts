@@ -18,6 +18,13 @@ export interface Transaction {
   category_color?: string | null;
   account_name?: string | null;
   notes?: string | null;
+  recurrence_type?: string | null;
+  recurrence_interval?: number | null;
+  recurrence_count?: number | null;
+  recurrence_end_date?: string | null;
+  parent_transaction_id?: string | null;
+  installment_number?: number | null;
+  total_installments?: number | null;
 }
 
 export interface Category {
@@ -39,6 +46,12 @@ export interface CreateTransactionInput {
   description: string;
   transaction_date?: string;
   notes?: string;
+  recurrence_type?: string;
+  recurrence_interval?: number;
+  recurrence_count?: number;
+  recurrence_end_date?: string;
+  installment_number?: number;
+  total_installments?: number;
 }
 
 export interface UpdateTransactionInput {
@@ -50,6 +63,13 @@ export interface UpdateTransactionInput {
   description?: string;
   transaction_date?: string;
   notes?: string;
+  recurrence_type?: string;
+  recurrence_interval?: number;
+  recurrence_count?: number;
+  recurrence_end_date?: string;
+  installment_number?: number;
+  total_installments?: number;
+  edit_scope?: string;
 }
 
 export interface CreateCategoryInput {

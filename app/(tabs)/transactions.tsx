@@ -71,10 +71,12 @@ export default function TransactionsScreen() {
   const [isTxModalVisible, setIsTxModalVisible] = useState(false);
   const [isCatModalVisible, setIsCatModalVisible] = useState(false);
   const [isDeleteModalVisible, setIsDeleteModalVisible] = useState(false);
+  const [isEditScopeModalVisible, setIsEditScopeModalVisible] = useState(false);
 
   // Editing transaction
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [deletingTx, setDeletingTx] = useState<Transaction | null>(null);
+  const [editScope, setEditScope] = useState<'single' | 'future' | 'all'>('single');
 
   // Form states for Transaction
   const [txType, setTxType] = useState<'income' | 'expense' | 'transfer'>('expense');
@@ -86,6 +88,13 @@ export default function TransactionsScreen() {
   const [txDate, setTxDate] = useState(new Date().toISOString().split('T')[0]);
   const [txNotes, setTxNotes] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+
+  // Recurrence states
+  const [recurrenceType, setRecurrenceType] = useState<'none' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'installments'>('none');
+  const [recurrenceInterval, setRecurrenceInterval] = useState('1');
+  const [recurrenceCount, setRecurrenceCount] = useState('');
+  const [recurrenceEndDate, setRecurrenceEndDate] = useState('');
+  const [totalInstallments, setTotalInstallments] = useState('');
 
   // Form states for Category
   const [catName, setCatName] = useState('');
@@ -177,6 +186,11 @@ export default function TransactionsScreen() {
     setTxDate(new Date().toISOString().split('T')[0]);
     setTxNotes('');
     setFormError(null);
+    setRecurrenceType('none');
+    setRecurrenceInterval('1');
+    setRecurrenceCount('');
+    setRecurrenceEndDate('');
+    setTotalInstallments('');
     setIsTxModalVisible(true);
   };
 
@@ -191,6 +205,11 @@ export default function TransactionsScreen() {
     setTxDate(tx.transaction_date);
     setTxNotes(tx.notes || '');
     setFormError(null);
+    setRecurrenceType((tx.recurrence_type as any) || 'none');
+    setRecurrenceInterval(tx.recurrence_interval?.toString() || '1');
+    setRecurrenceCount(tx.recurrence_count?.toString() || '');
+    setRecurrenceEndDate(tx.recurrence_end_date || '');
+    setTotalInstallments(tx.total_installments?.toString() || '');
     setIsTxModalVisible(true);
   };
 
@@ -230,9 +249,41 @@ export default function TransactionsScreen() {
       }
     }
 
+    // Validation for installments
+    if (recurrenceType === 'installments' && (!totalInstallments || parseInt(totalInstallments) < 2)) {
+      setFormError('Para parcelamento, informe pelo menos 2 parcelas.');
+      return;
+    }
+
+    // Validation for recurrence count
+    if (recurrenceType !== 'none' && recurrenceType !== 'installments' && (!recurrenceCount || parseInt(recurrenceCount) < 2)) {
+      setFormError('Para recorrência, informe pelo menos 2 ocorrências.');
+      return;
+    }
+
+    // Show edit scope modal if editing a recurring transaction
+    if (editingTx && (editingTx.recurrence_type || editingTx.parent_transaction_id)) {
+      setIsEditScopeModalVisible(true);
+      return;
+    }
+
+    await executeSaveTransaction();
+  };
+
+  const executeSaveTransaction = async (scope: 'single' | 'future' | 'all' = 'single') => {
+    const cleanAmount = txAmount.replace(/\./g, '').replace(',', '.');
+    const numericAmount = parseFloat(cleanAmount);
     const amount_cents = Math.round(numericAmount * 100);
 
     try {
+      const recurrenceData = recurrenceType !== 'none' ? {
+        recurrence_type: recurrenceType,
+        recurrence_interval: parseInt(recurrenceInterval) || 1,
+        recurrence_count: recurrenceType === 'installments' ? undefined : (parseInt(recurrenceCount) || undefined),
+        recurrence_end_date: recurrenceEndDate || undefined,
+        total_installments: recurrenceType === 'installments' ? (parseInt(totalInstallments) || undefined) : undefined,
+      } : {};
+
       if (editingTx) {
         await updateTxMutation.mutateAsync({
           id: editingTx.id,
@@ -245,6 +296,8 @@ export default function TransactionsScreen() {
             ...(txType === 'transfer' && txDestinationAccountId ? { destination_account_id: txDestinationAccountId } : {}),
             transaction_date: txDate,
             notes: txNotes.trim() || undefined,
+            ...recurrenceData,
+            edit_scope: scope,
           },
         });
       } else {
@@ -257,9 +310,11 @@ export default function TransactionsScreen() {
           ...(txType === 'transfer' && txDestinationAccountId ? { destination_account_id: txDestinationAccountId } : {}),
           transaction_date: txDate,
           notes: txNotes.trim() || undefined,
+          ...recurrenceData,
         });
       }
       setIsTxModalVisible(false);
+      setIsEditScopeModalVisible(false);
     } catch (err: any) {
       const msg = err.response?.data?.message || 'Erro ao salvar transação.';
       setFormError(msg);
@@ -322,10 +377,23 @@ export default function TransactionsScreen() {
         </View>
 
         <View style={styles.transactionInfo}>
-          <Text style={styles.transactionDescription}>{item.description}</Text>
+          <View style={styles.transactionDescriptionRow}>
+            <Text style={styles.transactionDescription}>{item.description}</Text>
+            {(item.recurrence_type || item.parent_transaction_id) && (
+              <FontAwesome
+                name={item.recurrence_type === 'installments' ? 'clone' : 'repeat'}
+                size={12}
+                color={colors.info}
+                style={styles.recurrenceIcon}
+              />
+            )}
+          </View>
           <Text style={styles.transactionMeta}>
             {item.category_name || 'Sem categoria'} • {item.account_name || 'Carteira'} •{' '}
             {formatDate(item.transaction_date)}
+            {item.installment_number && item.total_installments && (
+              ` • ${item.installment_number}/${item.total_installments}`
+            )}
           </Text>
         </View>
 
@@ -767,6 +835,108 @@ export default function TransactionsScreen() {
                 </>
               )}
 
+              {/* Recurrence Selection */}
+              <Text style={styles.inputLabel}>Recorrência</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                <TouchableOpacity
+                  style={[styles.chipItem, recurrenceType === 'none' && styles.chipItemActive]}
+                  onPress={() => setRecurrenceType('none')}
+                >
+                  <Text style={[styles.chipText, recurrenceType === 'none' && styles.chipTextActive]}>
+                    Único
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.chipItem, recurrenceType === 'daily' && styles.chipItemActive]}
+                  onPress={() => setRecurrenceType('daily')}
+                >
+                  <Text style={[styles.chipText, recurrenceType === 'daily' && styles.chipTextActive]}>
+                    Diário
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.chipItem, recurrenceType === 'weekly' && styles.chipItemActive]}
+                  onPress={() => setRecurrenceType('weekly')}
+                >
+                  <Text style={[styles.chipText, recurrenceType === 'weekly' && styles.chipTextActive]}>
+                    Semanal
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.chipItem, recurrenceType === 'monthly' && styles.chipItemActive]}
+                  onPress={() => setRecurrenceType('monthly')}
+                >
+                  <Text style={[styles.chipText, recurrenceType === 'monthly' && styles.chipTextActive]}>
+                    Mensal
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.chipItem, recurrenceType === 'yearly' && styles.chipItemActive]}
+                  onPress={() => setRecurrenceType('yearly')}
+                >
+                  <Text style={[styles.chipText, recurrenceType === 'yearly' && styles.chipTextActive]}>
+                    Anual
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.chipItem, recurrenceType === 'installments' && styles.chipItemActive]}
+                  onPress={() => setRecurrenceType('installments')}
+                >
+                  <Text style={[styles.chipText, recurrenceType === 'installments' && styles.chipTextActive]}>
+                    Parcelado
+                  </Text>
+                </TouchableOpacity>
+              </ScrollView>
+
+              {recurrenceType !== 'none' && (
+                <>
+                  {recurrenceType === 'installments' ? (
+                    <>
+                      <Text style={styles.inputLabel}>Número de Parcelas</Text>
+                      <TextInput
+                        style={styles.modalInput}
+                        placeholder="Ex: 12"
+                        placeholderTextColor={colors.textMuted}
+                        value={totalInstallments}
+                        onChangeText={setTotalInstallments}
+                        keyboardType="numeric"
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <Text style={styles.inputLabel}>Número de Ocorrências</Text>
+                      <TextInput
+                        style={styles.modalInput}
+                        placeholder="Ex: 12"
+                        placeholderTextColor={colors.textMuted}
+                        value={recurrenceCount}
+                        onChangeText={setRecurrenceCount}
+                        keyboardType="numeric"
+                      />
+                    </>
+                  )}
+
+                  <Text style={styles.inputLabel}>Intervalo (em {recurrenceType === 'daily' ? 'dias' : recurrenceType === 'weekly' ? 'semanas' : recurrenceType === 'monthly' ? 'meses' : 'anos'})</Text>
+                  <TextInput
+                    style={styles.modalInput}
+                    placeholder="Ex: 1"
+                    placeholderTextColor={colors.textMuted}
+                    value={recurrenceInterval}
+                    onChangeText={setRecurrenceInterval}
+                    keyboardType="numeric"
+                  />
+
+                  <Text style={styles.inputLabel}>Data Final (opcional)</Text>
+                  <TextInput
+                    style={styles.modalInput}
+                    placeholder="2026-12-31"
+                    placeholderTextColor={colors.textMuted}
+                    value={recurrenceEndDate}
+                    onChangeText={setRecurrenceEndDate}
+                  />
+                </>
+              )}
+
               {/* Notes */}
               <Text style={styles.inputLabel}>Observações (opcional)</Text>
               <TextInput
@@ -950,6 +1120,62 @@ export default function TransactionsScreen() {
                 )}
               </TouchableOpacity>
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Edit Scope Modal */}
+      <Modal visible={isEditScopeModalVisible} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Editar Recorrência</Text>
+              <TouchableOpacity onPress={() => setIsEditScopeModalVisible(false)}>
+                <FontAwesome name="times" size={20} color={colors.textMuted} />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.editScopeSubtitle}>
+              Este lançamento faz parte de uma série. O que deseja editar?
+            </Text>
+            <TouchableOpacity
+              style={styles.editScopeOption}
+              onPress={() => {
+                setEditScope('single');
+                executeSaveTransaction('single');
+              }}
+            >
+              <FontAwesome name="edit" size={20} color={colors.primary} />
+              <View style={styles.editScopeOptionText}>
+                <Text style={styles.editScopeOptionTitle}>Apenas este</Text>
+                <Text style={styles.editScopeOptionDesc}>Edita apenas este lançamento</Text>
+              </View>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.editScopeOption}
+              onPress={() => {
+                setEditScope('future');
+                executeSaveTransaction('future');
+              }}
+            >
+              <FontAwesome name="arrow-right" size={20} color={colors.info} />
+              <View style={styles.editScopeOptionText}>
+                <Text style={styles.editScopeOptionTitle}>Este e os futuros</Text>
+                <Text style={styles.editScopeOptionDesc}>Edita este e todos os lançamentos posteriores</Text>
+              </View>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.editScopeOption}
+              onPress={() => {
+                setEditScope('all');
+                executeSaveTransaction('all');
+              }}
+            >
+              <FontAwesome name="clone" size={20} color={colors.warning} />
+              <View style={styles.editScopeOptionText}>
+                <Text style={styles.editScopeOptionTitle}>Todos da série</Text>
+                <Text style={styles.editScopeOptionDesc}>Edita todos os lançamentos desta recorrência</Text>
+              </View>
+            </TouchableOpacity>
           </View>
         </View>
       </Modal>
@@ -1186,6 +1412,14 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.textPrimary,
     marginBottom: 3,
+  },
+  transactionDescriptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  recurrenceIcon: {
+    marginLeft: 4,
   },
   transactionMeta: {
     fontSize: 11,
@@ -1455,5 +1689,36 @@ const styles = StyleSheet.create({
     color: colors.white,
     fontWeight: '700',
     fontSize: 14,
+  },
+  editScopeSubtitle: {
+    fontSize: 14,
+    color: colors.textSecondary,
+    marginBottom: 20,
+    lineHeight: 20,
+  },
+  editScopeOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 16,
+    paddingHorizontal: 16,
+    backgroundColor: colors.surfaceElevated,
+    borderRadius: 12,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  editScopeOptionText: {
+    flex: 1,
+  },
+  editScopeOptionTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.textPrimary,
+    marginBottom: 2,
+  },
+  editScopeOptionDesc: {
+    fontSize: 12,
+    color: colors.textMuted,
   },
 });
