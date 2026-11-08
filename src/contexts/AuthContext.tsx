@@ -47,6 +47,7 @@ type AuthContextProps = {
   login: (email: string, password: string) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
+  refreshAccessToken: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextProps | undefined>(undefined);
@@ -89,6 +90,31 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     await SecureStoreWeb.deleteItemAsync('refresh_token');
     await SecureStoreWeb.deleteItemAsync('user');
     setState({ accessToken: null, refreshToken: null, user: null, loading: false });
+  };
+
+  const refreshAccessToken = async () => {
+    const refresh = await SecureStoreWeb.getItemAsync('refresh_token');
+    if (!refresh) {
+      throw new Error('No refresh token available');
+    }
+
+    const response = await api.post('/api/v1/auth/refresh', { refresh_token: refresh });
+    const { access_token, refresh_token: newRefreshToken, user } = response.data;
+
+    await SecureStoreWeb.setItemAsync('access_token', access_token);
+    if (newRefreshToken) {
+      await SecureStoreWeb.setItemAsync('refresh_token', newRefreshToken);
+    }
+    if (user) {
+      await SecureStoreWeb.setItemAsync('user', JSON.stringify(user));
+    }
+
+    setState({
+      accessToken: access_token,
+      refreshToken: newRefreshToken || refresh,
+      user: user || state.user,
+      loading: false,
+    });
   };
 
   const loginWithGoogle = async (): Promise<void> => {
@@ -179,7 +205,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ state, login, loginWithGoogle, logout }}>{children}</AuthContext.Provider>
+    <AuthContext.Provider value={{ state, login, loginWithGoogle, logout, refreshAccessToken }}>{children}</AuthContext.Provider>
   );
 };
 
