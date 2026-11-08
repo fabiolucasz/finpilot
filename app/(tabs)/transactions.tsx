@@ -67,6 +67,22 @@ export default function TransactionsScreen() {
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [showFilters, setShowFilters] = useState(false);
 
+  // Date range filter - default to current month
+  const now = new Date();
+  const [currentMonth, setCurrentMonth] = useState(now.getMonth());
+  const [currentYear, setCurrentYear] = useState(now.getFullYear());
+
+  const getMonthRange = (year: number, month: number) => {
+    const startDate = new Date(year, month, 1);
+    const endDate = new Date(year, month + 1, 0);
+    return {
+      startDate: startDate.toISOString().split('T')[0],
+      endDate: endDate.toISOString().split('T')[0],
+    };
+  };
+
+  const { startDate, endDate } = getMonthRange(currentYear, currentMonth);
+
   // Modals state
   const [isTxModalVisible, setIsTxModalVisible] = useState(false);
   const [isCatModalVisible, setIsCatModalVisible] = useState(false);
@@ -112,6 +128,8 @@ export default function TransactionsScreen() {
   } = useTransactions({
     type: filterType === 'ALL' ? undefined : filterType.toLowerCase(),
     categoryId: selectedCategory || undefined,
+    startDate,
+    endDate,
   });
 
   const { data: categories } = useCategories();
@@ -165,6 +183,40 @@ export default function TransactionsScreen() {
       default:
         return colors.textMuted;
     }
+  };
+
+  const handlePreviousMonth = () => {
+    setCurrentMonth((prev) => {
+      if (prev === 0) {
+        setCurrentYear((y) => y - 1);
+        return 11;
+      }
+      return prev - 1;
+    });
+  };
+
+  const handleNextMonth = () => {
+    setCurrentMonth((prev) => {
+      if (prev === 11) {
+        setCurrentYear((y) => y + 1);
+        return 0;
+      }
+      return prev + 1;
+    });
+  };
+
+  const handleCurrentMonth = () => {
+    const now = new Date();
+    setCurrentMonth(now.getMonth());
+    setCurrentYear(now.getFullYear());
+  };
+
+  const getMonthName = (month: number) => {
+    const months = [
+      'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+      'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+    ];
+    return months[month];
   };
 
   const totalIncome = transactions
@@ -480,6 +532,19 @@ export default function TransactionsScreen() {
               <Text style={styles.primaryButtonText}>Novo Lançamento</Text>
             </TouchableOpacity>
           </View>
+        </View>
+
+        {/* Month Navigation */}
+        <View style={styles.monthNavigation}>
+          <TouchableOpacity style={styles.monthNavButton} onPress={handlePreviousMonth}>
+            <FontAwesome name="chevron-left" size={16} color={colors.textPrimary} />
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.monthNavCenter} onPress={handleCurrentMonth}>
+            <Text style={styles.monthNavText}>{getMonthName(currentMonth)} {currentYear}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.monthNavButton} onPress={handleNextMonth}>
+            <FontAwesome name="chevron-right" size={16} color={colors.textPrimary} />
+          </TouchableOpacity>
         </View>
 
         {/* Summary Card */}
@@ -1233,6 +1298,33 @@ const styles = StyleSheet.create({
   headerButtonsRow: {
     flexDirection: 'row',
     gap: 8,
+  },
+  monthNavigation: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: colors.surface,
+    marginHorizontal: 16,
+    marginBottom: 16,
+    borderRadius: 12,
+  },
+  monthNavButton: {
+    width: 40,
+    height: 40,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 8,
+  },
+  monthNavCenter: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  monthNavText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: colors.textPrimary,
   },
   primaryButton: {
     flexDirection: 'row',
