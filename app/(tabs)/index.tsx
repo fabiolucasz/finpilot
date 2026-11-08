@@ -1,9 +1,10 @@
 // app/(tabs)/index.tsx
-import React from 'react';
-import { View, Text, ActivityIndicator, StyleSheet, ScrollView } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, ActivityIndicator, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { FontAwesome } from '@expo/vector-icons';
 import { useAuth } from '../../src/contexts/AuthContext';
 import api from '../../src/api/client';
-import { colors, spacing, typography, radius } from '../../src/constants/design';
+import { colors, spacing, typography, radii } from '../../src/constants/theme';
 import { useQuery } from '@tanstack/react-query';
 
 type DashboardResponse = {
@@ -42,14 +43,38 @@ type DashboardResponse = {
 
 export default function DashboardScreen(): JSX.Element {
   const { state } = useAuth();
-  const { data, isLoading, error } = useQuery<DashboardResponse>({
-    queryKey: ['dashboard'],
+  const [periodFilter, setPeriodFilter] = useState<'current' | 'future'>('current');
+  
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth() + 1;
+  
+  // Calculate future month (next month)
+  const futureDate = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  const futureYear = futureDate.getFullYear();
+  const futureMonth = futureDate.getMonth() + 1;
+
+  const { data, isLoading, error, refetch } = useQuery<DashboardResponse>({
+    queryKey: ['dashboard', periodFilter],
     queryFn: async () => {
-      const res = await api.get('/api/v1/analytics/dashboard');
+      const params: any = {};
+      if (periodFilter === 'current') {
+        params.year = currentYear;
+        params.month = currentMonth;
+      } else if (periodFilter === 'future') {
+        params.year = futureYear;
+        params.month = futureMonth;
+      }
+      const res = await api.get('/api/v1/analytics/dashboard', { params });
       return res.data;
     },
     enabled: !!state.accessToken,
   });
+
+  // Refetch when period filter changes
+  React.useEffect(() => {
+    refetch();
+  }, [periodFilter, refetch]);
 
   if (isLoading) {
     return (
@@ -72,6 +97,42 @@ export default function DashboardScreen(): JSX.Element {
     return reais.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   };
 
+  const formatDate = (dateString: string) => {
+    if (!dateString) return '';
+    const parts = dateString.split('-');
+    if (parts.length === 3) {
+      return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    }
+    return new Date(dateString).toLocaleDateString('pt-BR');
+  };
+
+  const CATEGORY_ICONS = [
+    'tag',
+    'shopping-bag',
+    'cutlery',
+    'home',
+    'car',
+    'heart',
+    'book',
+    'film',
+    'briefcase',
+    'dollar',
+    'gift',
+    'plane',
+    'coffee',
+    'medkit',
+    'wrench',
+    'futbol-o',
+  ];
+
+  const getIconForCategory = (iconName: string | null): string => {
+    if (!iconName) return 'tag';
+    if (CATEGORY_ICONS.includes(iconName as any)) {
+      return iconName;
+    }
+    return 'tag';
+  };
+
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       {/* Header */}
@@ -83,19 +144,35 @@ export default function DashboardScreen(): JSX.Element {
         <Text style={styles.balance}>{formatBRL(data.total_balance_cents)}</Text>
       </View>
 
+      {/* Period filter */}
+      <View style={styles.filterRow}>
+        <TouchableOpacity
+          style={[styles.filterButton, periodFilter === 'current' && styles.filterButtonActive]}
+          onPress={() => setPeriodFilter('current')}
+        >
+          <Text style={[styles.filterText, periodFilter === 'current' && styles.filterTextActive]}>Mês Atual</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.filterButton, periodFilter === 'future' && styles.filterButtonActive]}
+          onPress={() => setPeriodFilter('future')}
+        >
+          <Text style={[styles.filterText, periodFilter === 'future' && styles.filterTextActive]}>Futuro</Text>
+        </TouchableOpacity>
+      </View>
+
       {/* Income / Expense summary */}
       <View style={styles.row}>
         <View style={styles.summaryBox}>
           <Text style={styles.summaryLabel}>Receitas (mês)</Text>
-          <Text style={styles.summaryValue}>{formatBRL(data.month_income_cents)}</Text>
+          <Text style={[styles.summaryValue, styles.incomeValue]}>{formatBRL(data.month_income_cents)}</Text>
         </View>
         <View style={styles.summaryBox}>
           <Text style={styles.summaryLabel}>Despesas (mês)</Text>
-          <Text style={styles.summaryValue}>{formatBRL(data.month_expense_cents)}</Text>
+          <Text style={[styles.summaryValue, styles.expenseValue]}>{formatBRL(data.month_expense_cents)}</Text>
         </View>
         <View style={styles.summaryBox}>
           <Text style={styles.summaryLabel}>Líquido (mês)</Text>
-          <Text style={styles.summaryValue}>{formatBRL(data.month_net_cents)}</Text>
+          <Text style={[styles.summaryValue, { color: data.month_net_cents >= 0 ? colors.income : colors.expense }]}>{formatBRL(data.month_net_cents)}</Text>
         </View>
       </View>
 
@@ -104,7 +181,11 @@ export default function DashboardScreen(): JSX.Element {
       {data.spending_by_category.map(cat => (
         <View key={cat.category_id ?? cat.category_name} style={styles.categoryRow}>
           <View style={[styles.categoryBadge, { backgroundColor: cat.color }]}> 
-            <Text style={styles.categoryIcon}>{cat.icon}</Text>
+            <FontAwesome 
+              name={getIconForCategory(cat.icon) as any}
+              size={16}
+              color={colors.white}
+            />
           </View>
           <View style={styles.categoryInfo}>
             <Text style={styles.categoryName}>{cat.category_name}</Text>
@@ -120,10 +201,10 @@ export default function DashboardScreen(): JSX.Element {
         <View key={tx.id} style={styles.txRow}>
           <View style={styles.txInfo}>
             <Text style={styles.txDesc}>{tx.description}</Text>
-            <Text style={styles.txDate}>{new Date(tx.transaction_date).toLocaleDateString('pt-BR')}</Text>
+            <Text style={styles.txDate}>{formatDate(tx.transaction_date)}</Text>
           </View>
-          <Text style={[styles.txAmount, { color: tx.type === 'INCOME' ? colors.success : colors.error }]}> 
-            {tx.type === 'INCOME' ? '+' : '-'}{formatBRL(tx.amount_cents)}
+          <Text style={[styles.txAmount, { color: tx.type === 'income' ? colors.income : colors.expense }]}> 
+            {tx.type === 'income' ? '+' : '-'}{formatBRL(Math.abs(tx.amount_cents))}
           </Text>
         </View>
       ))}
@@ -146,7 +227,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   error: {
-    color: colors.error,
+    color: colors.expense,
     ...typography.body,
   },
   title: {
@@ -156,13 +237,9 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: colors.surface,
-    borderRadius: radius.md,
+    borderRadius: radii.md,
     padding: spacing.md,
     marginBottom: spacing.lg,
-    shadowColor: '#000',
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 2,
   },
   cardTitle: {
     ...typography.body,
@@ -173,6 +250,30 @@ const styles = StyleSheet.create({
     ...typography.h1,
     color: colors.primary,
   },
+  filterRow: {
+    flexDirection: 'row',
+    marginBottom: spacing.lg,
+    backgroundColor: colors.surface,
+    borderRadius: radii.md,
+    padding: spacing.xs,
+  },
+  filterButton: {
+    flex: 1,
+    paddingVertical: spacing.sm,
+    alignItems: 'center',
+    borderRadius: radii.sm,
+  },
+  filterButtonActive: {
+    backgroundColor: colors.primary,
+  },
+  filterText: {
+    ...typography.body,
+    color: colors.textSecondary,
+  },
+  filterTextActive: {
+    color: colors.white,
+    fontWeight: '600',
+  },
   row: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -181,7 +282,7 @@ const styles = StyleSheet.create({
   summaryBox: {
     flex: 1,
     backgroundColor: colors.surface,
-    borderRadius: radius.sm,
+    borderRadius: radii.sm,
     padding: spacing.sm,
     marginHorizontal: spacing.xs / 2,
     alignItems: 'center',
@@ -195,6 +296,12 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     marginTop: spacing.xs / 2,
   },
+  incomeValue: {
+    color: colors.income,
+  },
+  expenseValue: {
+    color: colors.expense,
+  },
   sectionTitle: {
     ...typography.h2,
     color: colors.textPrimary,
@@ -206,19 +313,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: spacing.xs,
     borderBottomWidth: 1,
-    borderBottomColor: colors.background,
+    borderBottomColor: colors.border,
   },
   categoryBadge: {
     width: 32,
     height: 32,
-    borderRadius: radius.round,
+    borderRadius: radii.full,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: spacing.sm,
-  },
-  categoryIcon: {
-    color: colors.surface,
-    fontSize: 18,
   },
   categoryInfo: {
     flex: 1,
@@ -241,7 +344,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: spacing.xs,
     borderBottomWidth: 1,
-    borderBottomColor: colors.background,
+    borderBottomColor: colors.border,
   },
   txInfo: {
     flex: 1,
