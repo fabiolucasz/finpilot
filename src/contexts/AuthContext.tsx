@@ -165,17 +165,38 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             }
           }, 500);
         });
+      } else if (Platform.OS === 'android') {
+        // Android: use the native Google sign-in flow; Android OAuth clients do not use redirect URIs.
+        const { GoogleSignin } = await import('@react-native-google-signin/google-signin');
+        const webClientId = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || '';
+        if (!webClientId) {
+          throw new Error('EXPO_PUBLIC_GOOGLE_CLIENT_ID (Web client ID) não está configurado');
+        }
+
+        GoogleSignin.configure({ webClientId });
+        await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+        const result = await GoogleSignin.signIn();
+        if (result.type !== 'success') return;
+
+        const idToken = result.data.idToken;
+        if (!idToken) {
+          throw new Error('Nenhum id_token recebido do Google');
+        }
+
+        const response = await api.post('/api/v1/auth/google', { id_token: idToken });
+        const { access_token, refresh_token, user } = response.data;
+        await SecureStoreWeb.setItemAsync('access_token', access_token);
+        await SecureStoreWeb.setItemAsync('refresh_token', refresh_token);
+        await SecureStoreWeb.setItemAsync('user', JSON.stringify(user));
+        setState({ accessToken: access_token, refreshToken: refresh_token, user, loading: false });
       } else {
-        // Mobile: Use expo-auth-session
+        // iOS: keep the existing expo-auth-session flow
         const discovery = {
           authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
           tokenEndpoint: 'https://oauth2.googleapis.com/token',
         };
 
-        const clientId =
-          Platform.OS === 'android'
-            ? process.env.EXPO_PUBLIC_ANDROID_GOOGLE_CLIENT_ID || process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || ''
-            : process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || '';
+        const clientId = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || '';
         const redirectUri = AuthSession.makeRedirectUri({ scheme: 'finpilot' });
 
         const request = new AuthSession.AuthRequest({
