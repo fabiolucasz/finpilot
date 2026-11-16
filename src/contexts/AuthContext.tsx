@@ -172,7 +172,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           tokenEndpoint: 'https://oauth2.googleapis.com/token',
         };
 
-        const clientId = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || '';
+        const clientId =
+          Platform.OS === 'android'
+            ? process.env.EXPO_PUBLIC_ANDROID_GOOGLE_CLIENT_ID || process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || ''
+            : process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || '';
         const redirectUri = AuthSession.makeRedirectUri({ scheme: 'finpilot' });
 
         const request = new AuthSession.AuthRequest({
@@ -180,6 +183,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           redirectUri,
           scopes: ['openid', 'email', 'profile'],
           responseType: 'id_token',
+          usePKCE: false,
           extraParams: {
             nonce: Math.random().toString(36).substring(2),
           },
@@ -187,15 +191,22 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
         const result = await request.promptAsync(discovery);
 
-        if (result.type === 'success' && result.params.id_token) {
-          const response = await api.post('/api/v1/auth/google', {
-            id_token: result.params.id_token,
-          });
-          const { access_token, refresh_token, user } = response.data;
-          await SecureStoreWeb.setItemAsync('access_token', access_token);
-          await SecureStoreWeb.setItemAsync('refresh_token', refresh_token);
-          await SecureStoreWeb.setItemAsync('user', JSON.stringify(user));
-          setState({ accessToken: access_token, refreshToken: refresh_token, user, loading: false });
+        if (result.type === 'success') {
+          const idToken = result.params?.id_token || (result as any).authentication?.idToken;
+          if (idToken) {
+            const response = await api.post('/api/v1/auth/google', {
+              id_token: idToken,
+            });
+            const { access_token, refresh_token, user } = response.data;
+            await SecureStoreWeb.setItemAsync('access_token', access_token);
+            await SecureStoreWeb.setItemAsync('refresh_token', refresh_token);
+            await SecureStoreWeb.setItemAsync('user', JSON.stringify(user));
+            setState({ accessToken: access_token, refreshToken: refresh_token, user, loading: false });
+          } else {
+            throw new Error('Nenhum id_token recebido do Google');
+          }
+        } else if (result.type === 'error') {
+          throw new Error(result.error?.message || 'Erro de autenticação com o Google');
         }
       }
     } catch (error) {

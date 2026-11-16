@@ -41,7 +41,7 @@ type DashboardResponse = {
   }>;
 };
 
-export default function DashboardScreen(): JSX.Element {
+export default function DashboardScreen(): React.JSX.Element {
   const { state } = useAuth();
   const [periodFilter, setPeriodFilter] = useState<'current' | 'future'>('current');
   
