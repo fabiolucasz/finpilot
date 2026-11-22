@@ -1,6 +1,17 @@
 // src/hooks/useTransactions.ts
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../api/client';
+import { Platform } from 'react-native';
+import {
+  createCategory as createFirestoreCategory,
+  createTransaction as createFirestoreTransaction,
+  deleteCategory as deleteFirestoreCategory,
+  deleteTransaction as deleteFirestoreTransaction,
+  listCategories as listFirestoreCategories,
+  listTransactions as listFirestoreTransactions,
+  updateCategory as updateFirestoreCategory,
+  updateTransaction as updateFirestoreTransaction,
+} from '../firebase/firestore';
 
 export interface Transaction {
   id: string;
@@ -96,6 +107,9 @@ export const useTransactions = (filters?: {
   return useQuery<Transaction[]>({
     queryKey: ['transactions', filters],
     queryFn: async () => {
+      if (Platform.OS !== 'web') {
+        return listFirestoreTransactions(filters);
+      }
       const params = new URLSearchParams();
       if (filters?.startDate) params.append('start_date', filters.startDate);
       if (filters?.endDate) params.append('end_date', filters.endDate);
@@ -114,6 +128,7 @@ export const useCategories = (type?: string) => {
   return useQuery<Category[]>({
     queryKey: ['categories', type],
     queryFn: async () => {
+      if (Platform.OS !== 'web') return listFirestoreCategories(type);
       const url = type ? `/api/v1/categories?type=${type}` : '/api/v1/categories';
       const response = await api.get(url);
       return response.data;
@@ -126,6 +141,7 @@ export const useCreateTransaction = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (data: CreateTransactionInput) => {
+      if (Platform.OS !== 'web') return createFirestoreTransaction(data);
       const response = await api.post('/api/v1/transactions', data);
       return response.data;
     },
@@ -141,6 +157,7 @@ export const useUpdateTransaction = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, data }: { id: string; data: UpdateTransactionInput }) => {
+      if (Platform.OS !== 'web') return updateFirestoreTransaction(id, data);
       const response = await api.put(`/api/v1/transactions/${id}`, data);
       return response.data;
     },
@@ -156,6 +173,7 @@ export const useDeleteTransaction = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
+      if (Platform.OS !== 'web') return deleteFirestoreTransaction(id);
       await api.delete(`/api/v1/transactions/${id}`);
     },
     onSuccess: () => {
@@ -170,6 +188,7 @@ export const useCreateCategory = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (data: CreateCategoryInput) => {
+      if (Platform.OS !== 'web') return createFirestoreCategory(data);
       const response = await api.post('/api/v1/categories', data);
       return response.data;
     },
@@ -183,6 +202,7 @@ export const useUpdateCategory = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, data }: { id: string; data: UpdateCategoryInput }) => {
+      if (Platform.OS !== 'web') return updateFirestoreCategory(id, data);
       const response = await api.put(`/api/v1/categories/${id}`, data);
       return response.data;
     },
@@ -197,6 +217,7 @@ export const useDeleteCategory = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
+      if (Platform.OS !== 'web') return deleteFirestoreCategory(id);
       await api.delete(`/api/v1/categories/${id}`);
     },
     onSuccess: () => {

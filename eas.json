@@ -12,6 +12,7 @@
       "node": "22.13.0"
     },
     "production": {
+      "environment": "production",
       "android": {
         "buildType": "apk"
       },

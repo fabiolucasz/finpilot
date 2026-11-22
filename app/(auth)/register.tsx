@@ -4,10 +4,11 @@ import { useRouter } from 'expo-router';
 import { Input } from '../../src/components/ui/Input';
 import { Button } from '../../src/components/ui/Button';
 import { colors } from '../../src/constants/theme';
-import api from '../../src/api/client';
+import { useAuth } from '../../src/contexts/AuthContext';
 
 export default function RegisterScreen() {
   const router = useRouter();
+  const { register } = useAuth();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -35,14 +36,10 @@ export default function RegisterScreen() {
     try {
       setLoading(true);
       setError('');
-      await api.post('/api/v1/auth/register', {
-        email: email.trim().toLowerCase(),
-        password,
-        full_name: fullName.trim(),
-      });
-      router.replace('/(auth)/login');
+      await register(fullName, email, password);
+      router.replace('/(tabs)');
     } catch (err: any) {
-      const errorMessage = err.response?.data?.detail || 'Erro ao criar conta';
+      const errorMessage = err.message || 'Erro ao criar conta';
       setError(errorMessage);
     } finally {
       setLoading(false);

@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "109289323162",
+    "project_id": "finpilot-bc72d",
+    "storage_bucket": "finpilot-bc72d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:109289323162:android:6c7c35411393eac4cb7d23",
+        "android_client_info": {
+          "package_name": "com.fabiolucasz.finpilot"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "109289323162-umepsoi1s5hkhnsnvb9q0kbgci5d6ltn.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.fabiolucasz.finpilot",
+            "certificate_hash": "5e8f16062ea3cd2c4a0d547876baa6f38cabf625"
+          }
+        },
+        {
+          "client_id": "109289323162-ge3f7onemjfoba1rb64aj9qdfrccb1bk.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDoTYIF7kMnnexHItZmizZ8wJURHfNWhPo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "109289323162-ge3f7onemjfoba1rb64aj9qdfrccb1bk.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "109289323162-58n9jcfo37hips76rigkqr4isep3j7ni.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.fabiolucasz.finpilot"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -9,12 +9,13 @@ import { colors } from '../../src/constants/theme';
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { login, loginWithGoogle } = useAuth();
+  const { login, loginWithGoogle, resetPassword } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
   const handleLogin = async () => {
     if (!email || !password) {
@@ -27,9 +28,23 @@ export default function LoginScreen() {
       await login(email, password);
       router.replace('/(tabs)');
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Erro ao fazer login');
+      setError(err.message || 'Erro ao fazer login');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResetPassword = async () => {
+    if (!email.trim()) {
+      setError('Informe seu e-mail para receber o link de redefinição.');
+      return;
+    }
+    try {
+      setError('');
+      await resetPassword(email);
+      setNotice('Se a conta existir, o Firebase enviará um link para redefinir a senha.');
+    } catch (err: any) {
+      setError(err.message || 'Não foi possível enviar o link de redefinição');
     }
   };
 
@@ -40,7 +55,7 @@ export default function LoginScreen() {
       await loginWithGoogle();
       router.replace('/(tabs)');
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Erro ao fazer login com Google');
+      setError(err.message || 'Erro ao fazer login com Google');
     } finally {
       setGoogleLoading(false);
     }
@@ -73,6 +88,11 @@ export default function LoginScreen() {
             secureTextEntry
           />
 
+          <TouchableOpacity onPress={handleResetPassword}>
+            <Text style={styles.resetLink}>Esqueci minha senha</Text>
+          </TouchableOpacity>
+
+          {notice && <Text style={styles.notice}>{notice}</Text>}
           {error && <Text style={styles.error}>{error}</Text>}
 
           <Button
@@ -156,6 +176,16 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     color: colors.textPrimary,
+  },
+  resetLink: {
+    color: colors.primary,
+    textAlign: "right",
+    marginTop: 8,
+  },
+  notice: {
+    color: colors.income,
+    marginTop: 12,
+    textAlign: "center",
   },
   error: {
     color: colors.expense,

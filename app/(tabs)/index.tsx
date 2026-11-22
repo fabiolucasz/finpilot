@@ -1,11 +1,12 @@
 // app/(tabs)/index.tsx
 import React, { useState } from 'react';
-import { View, Text, ActivityIndicator, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { View, Text, ActivityIndicator, StyleSheet, ScrollView, TouchableOpacity, Platform } from 'react-native';
 import { FontAwesome } from '@expo/vector-icons';
 import { useAuth } from '../../src/contexts/AuthContext';
 import api from '../../src/api/client';
 import { colors, spacing, typography, radii } from '../../src/constants/theme';
 import { useQuery } from '@tanstack/react-query';
+import { getDashboard as getFirestoreDashboard } from '../../src/firebase/firestore';
 
 type DashboardResponse = {
   total_balance_cents: number;
@@ -65,10 +66,13 @@ export default function DashboardScreen(): React.JSX.Element {
         params.year = futureYear;
         params.month = futureMonth;
       }
+      if (Platform.OS !== 'web') {
+        return getFirestoreDashboard(params.year, params.month);
+      }
       const res = await api.get('/api/v1/analytics/dashboard', { params });
       return res.data;
     },
-    enabled: !!state.accessToken,
+    enabled: !!state.user,
   });
 
   // Refetch when period filter changes

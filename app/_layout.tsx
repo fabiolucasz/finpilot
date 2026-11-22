@@ -12,13 +12,13 @@ function RootLayoutNav() {
 
   useEffect(() => {
     if (!state.loading) {
-      if (!state.accessToken) {
+      if (!state.user) {
         router.replace('/(auth)/login');
       } else {
         router.replace('/(tabs)');
       }
     }
-  }, [state.loading, state.accessToken, router]);
+  }, [state.loading, state.user, router]);
 
   return (
     <Stack screenOptions={{ headerShown: false }}>

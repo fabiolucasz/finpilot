@@ -168,3 +168,18 @@ android/
 # Temporary files
 *.tmp
 tsconfig.json.*
+
+# IDE-local settings
+.idea/
+
+# Private credentials and signing keys
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.p8
+*.mobileprovision
+*service-account*.json
+*serviceAccount*.json
+*-firebase-adminsdk-*.json

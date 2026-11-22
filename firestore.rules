@@ -1,0 +1,204 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function validId(uid, documentId) {
+      return request.resource.data.id == documentId
+        && request.resource.data.userId == uid;
+    }
+
+    function nullableString(data, field, maxLength) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is string && data[field].size() <= maxLength);
+    }
+
+    function nullableInteger(data, field, minValue, maxValue) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is int && data[field] >= minValue && data[field] <= maxValue);
+    }
+
+    function nullableTimestamp(data, field) {
+      return !(field in data) || data[field] == null || data[field] is timestamp;
+    }
+
+    function validAccount(uid, accountId) {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'id', 'userId', 'name', 'accountType', 'balanceCents', 'currency',
+          'color', 'isManual', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'name', 'accountType', 'balanceCents', 'currency',
+          'color', 'isManual', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && validId(uid, accountId)
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 100
+        && data.accountType in ['checking', 'savings', 'cash_wallet', 'credit_card', 'investment']
+        && data.balanceCents is int
+        && data.balanceCents >= -9000000000000000
+        && data.balanceCents <= 9000000000000000
+        && data.currency is string && data.currency.size() == 3
+        && data.color is string && data.color.matches('^#[0-9A-Fa-f]{6}$')
+        && data.isManual is bool
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function validCategory(uid, categoryId) {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'id', 'userId', 'parentId', 'name', 'icon', 'color', 'type',
+          'isSystemDefault', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'parentId', 'name', 'icon', 'color', 'type',
+          'isSystemDefault', 'createdAt'
+        ])
+        && validId(uid, categoryId)
+        && (data.parentId == null || data.parentId is string)
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 100
+        && data.icon is string && data.icon.size() <= 50
+        && data.color is string && data.color.matches('^#[0-9A-Fa-f]{6}$')
+        && data.type in ['income', 'expense', 'transfer']
+        && data.isSystemDefault is bool
+        && data.createdAt is timestamp;
+    }
+
+    function validTransaction(uid, transactionId) {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'id', 'userId', 'accountId', 'destinationAccountId', 'categoryId',
+          'amountCents', 'type', 'description', 'transactionDate',
+          'settlementDate', 'status', 'origin', 'externalId', 'notes',
+          'recurrenceType', 'recurrenceInterval', 'recurrenceCount',
+          'recurrenceEndDate', 'parentTransactionId', 'installmentNumber',
+          'totalInstallments', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'accountId', 'destinationAccountId', 'categoryId',
+          'amountCents', 'type', 'description', 'transactionDate',
+          'settlementDate', 'status', 'origin', 'externalId', 'notes',
+          'recurrenceType', 'recurrenceInterval', 'recurrenceCount',
+          'recurrenceEndDate', 'parentTransactionId', 'installmentNumber',
+          'totalInstallments', 'createdAt', 'updatedAt'
+        ])
+        && validId(uid, transactionId)
+        && data.accountId is string
+        && exists(/databases/$(database)/documents/users/$(uid)/accounts/$(data.accountId))
+        && (data.destinationAccountId == null
+          || (data.destinationAccountId is string
+            && data.destinationAccountId != data.accountId
+            && exists(/databases/$(database)/documents/users/$(uid)/accounts/$(data.destinationAccountId))))
+        && (data.categoryId == null
+          || (data.categoryId is string
+            && exists(/databases/$(database)/documents/users/$(uid)/categories/$(data.categoryId))))
+        && (data.type != 'transfer' || data.destinationAccountId is string)
+        && data.amountCents is int && data.amountCents > 0 && data.amountCents <= 9000000000000000
+        && data.type in ['income', 'expense', 'transfer']
+        && data.description is string && data.description.size() > 0 && data.description.size() <= 255
+        && data.transactionDate is timestamp
+        && nullableTimestamp(data, 'settlementDate')
+        && data.status in ['pending', 'confirmed', 'canceled']
+        && data.origin in ['manual', 'open_finance']
+        && nullableString(data, 'externalId', 255)
+        && nullableString(data, 'notes', 5000)
+        && nullableString(data, 'recurrenceType', 20)
+        && nullableInteger(data, 'recurrenceInterval', 1, 100000)
+        && nullableInteger(data, 'recurrenceCount', 1, 100000)
+        && nullableTimestamp(data, 'recurrenceEndDate')
+        && (data.parentTransactionId == null
+          || (data.parentTransactionId is string
+            && exists(/databases/$(database)/documents/users/$(uid)/transactions/$(data.parentTransactionId))))
+        && nullableInteger(data, 'installmentNumber', 1, 100000)
+        && nullableInteger(data, 'totalInstallments', 1, 100000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function validProfile(uid) {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'uid', 'email', 'fullName', 'isActive', 'isVerified', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'fullName', 'isActive', 'isVerified', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && data.email == request.auth.token.email
+        && data.fullName is string && data.fullName.size() > 0 && data.fullName.size() <= 255
+        && data.isActive == true
+        && data.isVerified == request.auth.token.email_verified
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    // Profile documents contain email and are readable only by their owner.
+    match /users/{uid} {
+      allow get: if isOwner(uid);
+      allow create: if isOwner(uid) && validProfile(uid);
+      allow list, update, delete: if false;
+
+      // Authentication hashes and provider identifiers are server-only.
+      match /private/{document=**} {
+        allow read, write: if false;
+      }
+
+      match /accounts/{accountId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid)
+          && validAccount(uid, accountId)
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+        allow update: if isOwner(uid)
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedAt == request.time
+          && validAccount(uid, accountId);
+        allow delete: if isOwner(uid);
+      }
+
+      match /categories/{categoryId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid)
+          && validCategory(uid, categoryId)
+          && request.resource.data.createdAt == request.time;
+        allow update: if isOwner(uid)
+          && resource.data.isSystemDefault == false
+          && request.resource.data.isSystemDefault == false
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && validCategory(uid, categoryId);
+        allow delete: if isOwner(uid) && resource.data.isSystemDefault == false;
+      }
+
+      match /transactions/{transactionId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid)
+          && validTransaction(uid, transactionId)
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+        allow update: if isOwner(uid)
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedAt == request.time
+          && validTransaction(uid, transactionId);
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // Deny all other paths by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
