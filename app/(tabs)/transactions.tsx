@@ -1,5 +1,5 @@
 // app/(tabs)/transactions.tsx
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -21,12 +21,15 @@ import {
   useUpdateTransaction,
   useDeleteTransaction,
   useCreateCategory,
+  useUpdateCategory,
+  useDeleteCategory,
   type Transaction,
   type Category,
 } from '../../src/hooks/useTransactions';
 import { useAccounts } from '../../src/hooks/useAccounts';
 import { colors } from '../../src/constants/theme';
 import { Card } from '../../src/components/ui/Card';
+import { centsToMoneyInput, moneyInputToCents, formatMoneyInput } from '../../src/utils/money';
 
 type FilterType = 'ALL' | 'INCOME' | 'EXPENSE' | 'TRANSFER';
 
@@ -71,6 +74,8 @@ export default function TransactionsScreen() {
   const now = new Date();
   const [currentMonth, setCurrentMonth] = useState(now.getMonth());
   const [currentYear, setCurrentYear] = useState(now.getFullYear());
+  const [isDatePickerVisible, setIsDatePickerVisible] = useState(false);
+  const [calendarMonth, setCalendarMonth] = useState(new Date(now.getFullYear(), now.getMonth(), 1));
 
   const getMonthRange = (year: number, month: number) => {
     const startDate = new Date(year, month, 1);
@@ -86,6 +91,9 @@ export default function TransactionsScreen() {
   // Modals state
   const [isTxModalVisible, setIsTxModalVisible] = useState(false);
   const [isCatModalVisible, setIsCatModalVisible] = useState(false);
+  const [catFormVisible, setCatFormVisible] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+  const [categoryManagerMode, setCategoryManagerMode] = useState(false);
   const [isDeleteModalVisible, setIsDeleteModalVisible] = useState(false);
   const [isEditScopeModalVisible, setIsEditScopeModalVisible] = useState(false);
 
@@ -114,34 +122,71 @@ export default function TransactionsScreen() {
 
   // Form states for Category
   const [catName, setCatName] = useState('');
-  const [catType, setCatType] = useState<'income' | 'expense'>('expense');
+  const [catType, setCatType] = useState<'income' | 'expense' | 'transfer'>('expense');
   const [catIcon, setCatIcon] = useState('tag');
   const [catColor, setCatColor] = useState('#3B82F6');
   const [catError, setCatError] = useState<string | null>(null);
 
   // Data fetching
   const {
-    data: transactionsData,
+    data: allTransactions,
     isLoading,
     isError,
     refetch,
-  } = useTransactions({
-    type: filterType === 'ALL' ? undefined : filterType.toLowerCase(),
-    categoryId: selectedCategory || undefined,
-    startDate,
-    endDate,
-  });
+  } = useTransactions();
 
   const { data: categories } = useCategories();
   const { data: accounts } = useAccounts();
+  const availableMonthKeys = useMemo(
+    () => [...new Set((allTransactions ?? []).map((transaction) => transaction.transaction_date.slice(0, 7)).filter(Boolean))].sort(),
+    [allTransactions],
+  );
+  const currentMonthKey = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}`;
+  const previousAvailableMonth = availableMonthKeys.filter((monthKey) => monthKey < currentMonthKey).pop();
+  const nextAvailableMonth = availableMonthKeys.find((monthKey) => monthKey > currentMonthKey);
+
+  const navigateToMonth = (monthKey: string) => {
+    const [year, month] = monthKey.split('-').map(Number);
+    setCurrentYear(year);
+    setCurrentMonth(month - 1);
+  };
+
+  const openDatePicker = () => {
+    const parsedDate = new Date(`${txDate}T12:00:00`);
+    setCalendarMonth(new Date(parsedDate.getFullYear(), parsedDate.getMonth(), 1));
+    setIsDatePickerVisible(true);
+  };
+
+  const selectCalendarDate = (day: number) => {
+    const selectedDate = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), day);
+    const year = selectedDate.getFullYear();
+    const month = String(selectedDate.getMonth() + 1).padStart(2, '0');
+    const date = String(selectedDate.getDate()).padStart(2, '0');
+    setTxDate(`${year}-${month}-${date}`);
+    setIsDatePickerVisible(false);
+  };
+
+  const calendarCells = useMemo(() => {
+    const firstWeekday = (new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1).getDay() + 6) % 7;
+    const daysInMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 0).getDate();
+    return [...Array(firstWeekday).fill(null), ...Array.from({ length: daysInMonth }, (_, index) => index + 1)];
+  }, [calendarMonth]);
 
   // Mutations
   const createTxMutation = useCreateTransaction();
   const updateTxMutation = useUpdateTransaction();
   const deleteTxMutation = useDeleteTransaction();
   const createCatMutation = useCreateCategory();
+  const updateCatMutation = useUpdateCategory();
+  const deleteCatMutation = useDeleteCategory();
 
-  const transactions = transactionsData || [];
+  const transactions = useMemo(
+    () => (allTransactions ?? [])
+      .filter((transaction) => transaction.transaction_date >= startDate && transaction.transaction_date <= endDate)
+      .filter((transaction) => filterType === 'ALL' || transaction.type === filterType.toLowerCase())
+      .filter((transaction) => !selectedCategory || transaction.category_id === selectedCategory),
+    [allTransactions, startDate, endDate, filterType, selectedCategory],
+  );
 
   const formatBRL = (cents: number) => {
     return (cents / 100).toLocaleString('pt-BR', {
@@ -186,23 +231,11 @@ export default function TransactionsScreen() {
   };
 
   const handlePreviousMonth = () => {
-    setCurrentMonth((prev) => {
-      if (prev === 0) {
-        setCurrentYear((y) => y - 1);
-        return 11;
-      }
-      return prev - 1;
-    });
+    if (previousAvailableMonth) navigateToMonth(previousAvailableMonth);
   };
 
   const handleNextMonth = () => {
-    setCurrentMonth((prev) => {
-      if (prev === 11) {
-        setCurrentYear((y) => y + 1);
-        return 0;
-      }
-      return prev + 1;
-    });
+    if (nextAvailableMonth) navigateToMonth(nextAvailableMonth);
   };
 
   const handleCurrentMonth = () => {
@@ -250,7 +283,7 @@ export default function TransactionsScreen() {
   const handleOpenEditTx = (tx: Transaction) => {
     setEditingTx(tx);
     setTxType(tx.type);
-    setTxAmount((tx.amount_cents / 100).toFixed(2).replace('.', ','));
+    setTxAmount(centsToMoneyInput(tx.amount_cents));
     setTxDescription(tx.description);
     setTxCategoryId(tx.category_id || null);
     setTxAccountId(tx.account_id || (accounts && accounts.length > 0 ? accounts[0].id : null));
@@ -270,6 +303,8 @@ export default function TransactionsScreen() {
     setDeletingTx(tx);
     setIsDeleteModalVisible(true);
   };
+
+  const isDeletingRecurringTx = Boolean(deletingTx?.recurrence_type || deletingTx?.parent_transaction_id);
 
   // Save Transaction
   const handleSaveTransaction = async () => {
@@ -368,20 +403,62 @@ export default function TransactionsScreen() {
       setIsTxModalVisible(false);
       setIsEditScopeModalVisible(false);
     } catch (err: any) {
-      const msg = err.response?.data?.message || 'Erro ao salvar transação.';
-      setFormError(msg);
+      console.error('Failed to save transaction:', err);
+      const apiMessage = err.response?.data?.message;
+      const firebaseCode = typeof err.code === 'string' ? err.code : null;
+      const errorMessage = typeof err.message === 'string' ? err.message : null;
+      const details = [firebaseCode, errorMessage].filter(Boolean).join(': ');
+      setFormError(apiMessage || details || 'Erro ao salvar transação.');
     }
   };
 
   // Execute Delete
-  const handleConfirmDelete = async () => {
+  const handleConfirmDelete = async (scope: 'single' | 'future' | 'all' = 'single') => {
     if (!deletingTx) return;
     try {
-      await deleteTxMutation.mutateAsync(deletingTx.id);
+      await deleteTxMutation.mutateAsync({ id: deletingTx.id, scope });
       setIsDeleteModalVisible(false);
       setDeletingTx(null);
     } catch (err: any) {
       Alert.alert('Erro', 'Não foi possível excluir o lançamento.');
+    }
+  };
+
+  const openCategoryManager = () => {
+    setEditingCategory(null);
+    setCategoryManagerMode(true);
+    setCatFormVisible(false);
+    setCatError(null);
+    setIsCatModalVisible(true);
+  };
+
+  const openCategoryForm = (category?: Category) => {
+    setEditingCategory(category ?? null);
+    setCatName(category?.name ?? '');
+    setCatType(category?.type ?? 'expense');
+    setCatIcon(category?.icon ?? 'tag');
+    setCatColor(category?.color ?? '#3B82F6');
+    setCatError(null);
+    setCatFormVisible(true);
+  };
+
+  const handleDeleteCategory = (category: Category) => {
+    const remove = async () => {
+      try {
+        await deleteCatMutation.mutateAsync(category.id);
+        if (selectedCategory === category.id) setSelectedCategory(null);
+        if (txCategoryId === category.id) setTxCategoryId(null);
+      } catch {
+        Alert.alert('Erro', 'Não foi possível excluir a categoria.');
+      }
+    };
+    if (typeof globalThis.confirm === 'function') {
+      if (globalThis.confirm('Excluir a categoria ' + category.name + '?')) void remove();
+    } else {
+      Alert.alert('Excluir categoria?', 'Deseja excluir ' + category.name + '?', [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Excluir', style: 'destructive', onPress: () => void remove() },
+      ]);
     }
   };
 
@@ -393,18 +470,28 @@ export default function TransactionsScreen() {
     }
 
     try {
-      const created = await createCatMutation.mutateAsync({
-        name: catName.trim(),
-        type: catType,
-        icon: catIcon,
-        color: catColor,
-      });
-      setIsCatModalVisible(false);
-      setCatName('');
+      let savedCategory: Category | undefined;
+      if (editingCategory) {
+        await updateCatMutation.mutateAsync({
+          id: editingCategory.id,
+          data: { name: catName.trim(), type: catType, icon: catIcon, color: catColor },
+        });
+        savedCategory = { ...editingCategory, name: catName.trim(), type: catType, icon: catIcon, color: catColor };
+      } else {
+        savedCategory = await createCatMutation.mutateAsync({
+          name: catName.trim(),
+          type: catType,
+          icon: catIcon,
+          color: catColor,
+        });
+      }
       setCatError(null);
-      // Auto select the newly created category in the transaction form if open
-      if (isTxModalVisible) {
-        setTxCategoryId(created.id);
+      if (categoryManagerMode) {
+        setCatFormVisible(false);
+        setEditingCategory(null);
+      } else {
+        setIsCatModalVisible(false);
+        if (isTxModalVisible && savedCategory) setTxCategoryId(savedCategory.id);
       }
     } catch (err: any) {
       const msg = err.response?.data?.message || 'Erro ao criar categoria.';
@@ -518,14 +605,10 @@ export default function TransactionsScreen() {
           <View style={styles.headerButtonsRow}>
             <TouchableOpacity
               style={styles.secondaryButton}
-              onPress={() => {
-                setCatName('');
-                setCatError(null);
-                setIsCatModalVisible(true);
-              }}
+              onPress={openCategoryManager}
             >
               <FontAwesome name="folder-open" size={14} color={colors.textPrimary} />
-              <Text style={styles.secondaryButtonText}>+ Categoria</Text>
+              <Text style={styles.secondaryButtonText}>Categorias</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.primaryButton} onPress={handleOpenNewTx}>
               <FontAwesome name="plus" size={14} color={colors.white} />
@@ -536,14 +619,24 @@ export default function TransactionsScreen() {
 
         {/* Month Navigation */}
         <View style={styles.monthNavigation}>
-          <TouchableOpacity style={styles.monthNavButton} onPress={handlePreviousMonth}>
-            <FontAwesome name="chevron-left" size={16} color={colors.textPrimary} />
+          <TouchableOpacity
+            style={[styles.monthNavButton, !previousAvailableMonth && styles.monthNavButtonDisabled]}
+            onPress={handlePreviousMonth}
+            disabled={!previousAvailableMonth}
+            accessibilityLabel="Mês anterior com lançamentos"
+          >
+            <FontAwesome name="chevron-left" size={16} color={previousAvailableMonth ? colors.textPrimary : colors.textMuted} />
           </TouchableOpacity>
           <TouchableOpacity style={styles.monthNavCenter} onPress={handleCurrentMonth}>
             <Text style={styles.monthNavText}>{getMonthName(currentMonth)} {currentYear}</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.monthNavButton} onPress={handleNextMonth}>
-            <FontAwesome name="chevron-right" size={16} color={colors.textPrimary} />
+          <TouchableOpacity
+            style={[styles.monthNavButton, !nextAvailableMonth && styles.monthNavButtonDisabled]}
+            onPress={handleNextMonth}
+            disabled={!nextAvailableMonth}
+            accessibilityLabel="Próximo mês com lançamentos"
+          >
+            <FontAwesome name="chevron-right" size={16} color={nextAvailableMonth ? colors.textPrimary : colors.textMuted} />
           </TouchableOpacity>
         </View>
 
@@ -752,7 +845,7 @@ export default function TransactionsScreen() {
                 placeholderTextColor={colors.textMuted}
                 keyboardType="numeric"
                 value={txAmount}
-                onChangeText={setTxAmount}
+                onChangeText={(value) => setTxAmount(formatMoneyInput(value))}
               />
 
               {/* Description */}
@@ -766,14 +859,12 @@ export default function TransactionsScreen() {
               />
 
               {/* Date */}
-              <Text style={styles.inputLabel}>Data (AAAA-MM-DD)</Text>
-              <TextInput
-                style={styles.modalInput}
-                placeholder="2026-10-19"
-                placeholderTextColor={colors.textMuted}
-                value={txDate}
-                onChangeText={setTxDate}
-              />
+              <Text style={styles.inputLabel}>Data do lançamento</Text>
+              <TouchableOpacity style={styles.datePickerButton} onPress={openDatePicker}>
+                <FontAwesome name="calendar" size={16} color={colors.primary} />
+                <Text style={styles.datePickerButtonText}>{formatDate(txDate)}</Text>
+                <FontAwesome name="chevron-down" size={12} color={colors.textMuted} />
+              </TouchableOpacity>
 
               {/* Category Selection - Hide for transfers */}
               {txType !== 'transfer' && (
@@ -782,8 +873,8 @@ export default function TransactionsScreen() {
                     <Text style={styles.inputLabel}>Categoria</Text>
                     <TouchableOpacity
                       onPress={() => {
-                        setCatName('');
-                        setCatError(null);
+                        setCategoryManagerMode(false);
+                        openCategoryForm();
                         setCatType(txType === 'income' ? 'income' : 'expense');
                         setIsCatModalVisible(true);
                       }}
@@ -981,7 +1072,7 @@ export default function TransactionsScreen() {
                     </>
                   )}
 
-                  <Text style={styles.inputLabel}>Intervalo (em {recurrenceType === 'daily' ? 'dias' : recurrenceType === 'weekly' ? 'semanas' : recurrenceType === 'monthly' ? 'meses' : 'anos'})</Text>
+                  <Text style={styles.inputLabel}>Intervalo (em {recurrenceType === 'daily' ? 'dias' : recurrenceType === 'weekly' ? 'semanas' : recurrenceType === 'yearly' ? 'anos' : 'meses'})</Text>
                   <TextInput
                     style={styles.modalInput}
                     placeholder="Ex: 1"
@@ -1043,17 +1134,65 @@ export default function TransactionsScreen() {
         </View>
       </Modal>
 
+      {/* MODAL: Calendário da data do lançamento */}
+      <Modal visible={isDatePickerVisible} transparent animationType="fade" onRequestClose={() => setIsDatePickerVisible(false)}>
+        <View style={styles.calendarOverlay}>
+          <View style={styles.calendarModal}>
+            <View style={styles.calendarHeader}>
+              <TouchableOpacity
+                style={styles.calendarMonthButton}
+                onPress={() => setCalendarMonth((month) => new Date(month.getFullYear(), month.getMonth() - 1, 1))}
+              >
+                <FontAwesome name="chevron-left" size={14} color={colors.textPrimary} />
+              </TouchableOpacity>
+              <Text style={styles.calendarMonthTitle}>
+                {calendarMonth.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}
+              </Text>
+              <TouchableOpacity
+                style={styles.calendarMonthButton}
+                onPress={() => setCalendarMonth((month) => new Date(month.getFullYear(), month.getMonth() + 1, 1))}
+              >
+                <FontAwesome name="chevron-right" size={14} color={colors.textPrimary} />
+              </TouchableOpacity>
+            </View>
+            <View style={styles.calendarGrid}>
+              {['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].map((weekday) => (
+                <Text key={weekday} style={styles.calendarWeekday}>{weekday}</Text>
+              ))}
+              {calendarCells.map((day, index) => {
+                if (day === null) return <View key={`empty-${index}`} style={styles.calendarEmptyDay} />;
+                const selectedDate = `${calendarMonth.getFullYear()}-${String(calendarMonth.getMonth() + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                const isSelected = selectedDate === txDate;
+                return (
+                  <TouchableOpacity
+                    key={selectedDate}
+                    style={[styles.calendarDay, isSelected && styles.calendarDaySelected]}
+                    onPress={() => selectCalendarDate(day)}
+                  >
+                    <Text style={[styles.calendarDayText, isSelected && styles.calendarDayTextSelected]}>{day}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <TouchableOpacity style={styles.calendarCancelButton} onPress={() => setIsDatePickerVisible(false)}>
+              <Text style={styles.cancelButtonText}>Cancelar</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
       {/* MODAL: Nova Categoria */}
-      <Modal visible={isCatModalVisible} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+      <Modal visible={isCatModalVisible} transparent animationType="fade" onRequestClose={() => setIsCatModalVisible(false)}>
+        <View style={styles.categoryModalOverlay}>
+          <View style={styles.categoryModalContent}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Nova Categoria</Text>
+              <Text style={styles.modalTitle}>{catFormVisible ? (editingCategory ? 'Editar Categoria' : 'Nova Categoria') : 'Categorias'}</Text>
               <TouchableOpacity onPress={() => setIsCatModalVisible(false)}>
                 <FontAwesome name="times" size={20} color={colors.textMuted} />
               </TouchableOpacity>
             </View>
 
+            {catFormVisible ? (
             <ScrollView showsVerticalScrollIndicator={false} style={styles.modalScroll}>
               <Text style={styles.inputLabel}>Nome da Categoria *</Text>
               <TextInput
@@ -1090,6 +1229,14 @@ export default function TransactionsScreen() {
                     ]}
                   >
                     Receita
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.typeButton, catType === 'transfer' && styles.typeButtonTransferActive]}
+                  onPress={() => setCatType('transfer')}
+                >
+                  <Text style={[styles.typeButtonText, catType === 'transfer' && styles.typeButtonTextActive]}>
+                    Transferência
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -1131,7 +1278,7 @@ export default function TransactionsScreen() {
               <View style={styles.modalButtonsRow}>
                 <TouchableOpacity
                   style={styles.cancelButton}
-                  onPress={() => setIsCatModalVisible(false)}
+                  onPress={() => categoryManagerMode ? setCatFormVisible(false) : setIsCatModalVisible(false)}
                 >
                   <Text style={styles.cancelButtonText}>Cancelar</Text>
                 </TouchableOpacity>
@@ -1139,16 +1286,44 @@ export default function TransactionsScreen() {
                 <TouchableOpacity
                   style={styles.saveButton}
                   onPress={handleSaveCategory}
-                  disabled={createCatMutation.isPending}
+                  disabled={createCatMutation.isPending || updateCatMutation.isPending}
                 >
-                  {createCatMutation.isPending ? (
+                  {createCatMutation.isPending || updateCatMutation.isPending ? (
                     <ActivityIndicator size="small" color={colors.white} />
                   ) : (
-                    <Text style={styles.saveButtonText}>Criar Categoria</Text>
+                    <Text style={styles.saveButtonText}>{editingCategory ? 'Salvar Alterações' : 'Criar Categoria'}</Text>
                   )}
                 </TouchableOpacity>
               </View>
             </ScrollView>
+            ) : (
+              <View style={styles.categoryManager}>
+                <ScrollView style={styles.modalScroll} showsVerticalScrollIndicator={false}>
+                  {categories?.map((category) => (
+                    <View key={category.id} style={styles.categoryManagerRow}>
+                      <View style={[styles.categoryManagerIcon, { backgroundColor: category.color + '25' }]}>
+                        <FontAwesome name={category.icon as any} size={15} color={category.color} />
+                      </View>
+                      <View style={styles.categoryManagerInfo}>
+                        <Text style={styles.categoryManagerName}>{category.name}</Text>
+                        <Text style={styles.categoryManagerType}>{category.type === 'income' ? 'Receita' : category.type === 'transfer' ? 'Transferência' : 'Despesa'}</Text>
+                      </View>
+                      <TouchableOpacity onPress={() => openCategoryForm(category)} accessibilityLabel="Editar categoria">
+                        <FontAwesome name="pencil" size={15} color={colors.primary} />
+                      </TouchableOpacity>
+                      {!category.is_system_default && (
+                        <TouchableOpacity onPress={() => handleDeleteCategory(category)} accessibilityLabel="Excluir categoria">
+                          <FontAwesome name="trash" size={15} color={colors.expense} />
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  ))}
+                </ScrollView>
+                <TouchableOpacity style={styles.saveButton} onPress={() => openCategoryForm()}>
+                  <Text style={styles.saveButtonText}>Nova Categoria</Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
         </View>
       </Modal>
@@ -1158,33 +1333,71 @@ export default function TransactionsScreen() {
         <View style={styles.modalOverlay}>
           <View style={styles.deleteDialog}>
             <FontAwesome name="exclamation-triangle" size={36} color={colors.expense} />
-            <Text style={styles.deleteTitle}>Excluir Lançamento?</Text>
+            <Text style={styles.deleteTitle}>
+              {isDeletingRecurringTx ? 'Excluir recorrência' : 'Excluir Lançamento?'}
+            </Text>
             <Text style={styles.deleteMessage}>
-              Tem certeza que deseja excluir "{deletingTx?.description}" no valor de{' '}
-              {deletingTx ? formatBRL(deletingTx.amount_cents) : ''}? O saldo da conta será recalculado
-              automaticamente.
+              {isDeletingRecurringTx
+                ? `"${deletingTx?.description}" faz parte de uma série. Escolha quais lançamentos excluir.`
+                : `Tem certeza que deseja excluir "${deletingTx?.description}" no valor de ${deletingTx ? formatBRL(deletingTx.amount_cents) : ''}? O saldo da conta será recalculado automaticamente.`}
             </Text>
 
-            <View style={styles.modalButtonsRow}>
-              <TouchableOpacity
-                style={styles.cancelButton}
-                onPress={() => setIsDeleteModalVisible(false)}
-              >
-                <Text style={styles.cancelButtonText}>Cancelar</Text>
-              </TouchableOpacity>
+            {isDeletingRecurringTx ? (
+              <View style={styles.deleteScopeOptions}>
+                <TouchableOpacity
+                  style={styles.deleteScopeButton}
+                  onPress={() => handleConfirmDelete('single')}
+                  disabled={deleteTxMutation.isPending}
+                >
+                  <Text style={styles.deleteScopeButtonText}>Excluir apenas essa</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.deleteScopeButton}
+                  onPress={() => handleConfirmDelete('future')}
+                  disabled={deleteTxMutation.isPending}
+                >
+                  <Text style={styles.deleteScopeButtonText}>Excluir essa e as seguintes</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.deleteScopeButton, styles.deleteScopeButtonDanger]}
+                  onPress={() => handleConfirmDelete('all')}
+                  disabled={deleteTxMutation.isPending}
+                >
+                  <Text style={[styles.deleteScopeButtonText, styles.deleteScopeButtonDangerText]}>
+                    Excluir todas
+                  </Text>
+                </TouchableOpacity>
+                {deleteTxMutation.isPending && <ActivityIndicator size="small" color={colors.primary} />}
+                <TouchableOpacity
+                  style={styles.deleteScopeCancel}
+                  onPress={() => setIsDeleteModalVisible(false)}
+                  disabled={deleteTxMutation.isPending}
+                >
+                  <Text style={styles.cancelButtonText}>Cancelar</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View style={styles.modalButtonsRow}>
+                <TouchableOpacity
+                  style={styles.cancelButton}
+                  onPress={() => setIsDeleteModalVisible(false)}
+                >
+                  <Text style={styles.cancelButtonText}>Cancelar</Text>
+                </TouchableOpacity>
 
-              <TouchableOpacity
-                style={styles.deleteConfirmButton}
-                onPress={handleConfirmDelete}
-                disabled={deleteTxMutation.isPending}
-              >
-                {deleteTxMutation.isPending ? (
-                  <ActivityIndicator size="small" color={colors.white} />
-                ) : (
-                  <Text style={styles.deleteConfirmText}>Excluir</Text>
-                )}
-              </TouchableOpacity>
-            </View>
+                <TouchableOpacity
+                  style={styles.deleteConfirmButton}
+                  onPress={() => handleConfirmDelete('single')}
+                  disabled={deleteTxMutation.isPending}
+                >
+                  {deleteTxMutation.isPending ? (
+                    <ActivityIndicator size="small" color={colors.white} />
+                  ) : (
+                    <Text style={styles.deleteConfirmText}>Excluir</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
         </View>
       </Modal>
@@ -1316,6 +1529,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     borderRadius: 8,
+  },
+  monthNavButtonDisabled: {
+    opacity: 0.35,
   },
   monthNavCenter: {
     flex: 1,
@@ -1455,6 +1671,37 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     marginTop: 4,
   },
+  categoryManager: {
+    flex: 1,
+  },
+  categoryManagerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  categoryManagerIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  categoryManagerInfo: {
+    flex: 1,
+  },
+  categoryManagerName: {
+    color: colors.textPrimary,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  categoryManagerType: {
+    color: colors.textMuted,
+    fontSize: 11,
+    marginTop: 2,
+  },
   categoryChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1549,6 +1796,113 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     textAlign: 'center',
     marginBottom: 20,
+  },
+  datePickerButton: {
+    minHeight: 46,
+    backgroundColor: colors.surfaceElevated,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  datePickerButtonText: {
+    color: colors.textPrimary,
+    fontSize: 14,
+    flex: 1,
+  },
+  calendarOverlay: {
+    flex: 1,
+    backgroundColor: colors.overlay,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  calendarModal: {
+    width: '100%',
+    maxWidth: 380,
+    backgroundColor: colors.surface,
+    borderRadius: 18,
+    padding: 18,
+  },
+  calendarHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 16,
+  },
+  calendarMonthButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: colors.surfaceElevated,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calendarMonthTitle: {
+    color: colors.textPrimary,
+    fontSize: 16,
+    fontWeight: '700',
+    textTransform: 'capitalize',
+  },
+  calendarGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  calendarWeekday: {
+    width: '14.2857%',
+    textAlign: 'center',
+    color: colors.textMuted,
+    fontSize: 11,
+    fontWeight: '600',
+    paddingVertical: 9,
+  },
+  calendarEmptyDay: {
+    width: '14.2857%',
+    aspectRatio: 1,
+  },
+  calendarDay: {
+    width: '14.2857%',
+    aspectRatio: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 24,
+  },
+  calendarDaySelected: {
+    backgroundColor: colors.primary,
+  },
+  calendarDayText: {
+    color: colors.textPrimary,
+    fontSize: 13,
+  },
+  calendarDayTextSelected: {
+    color: colors.white,
+    fontWeight: '700',
+  },
+  calendarCancelButton: {
+    alignSelf: 'flex-end',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    marginTop: 10,
+  },
+  categoryModalOverlay: {
+    flex: 1,
+    backgroundColor: colors.overlay,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 16,
+  },
+  categoryModalContent: {
+    width: '100%',
+    maxWidth: 520,
+    height: '82%',
+    maxHeight: 720,
+    backgroundColor: colors.surface,
+    borderRadius: 20,
+    padding: 20,
+    overflow: 'hidden',
   },
   // Modals
   modalOverlay: {
@@ -1781,6 +2135,36 @@ const styles = StyleSheet.create({
     color: colors.white,
     fontWeight: '700',
     fontSize: 14,
+  },
+  deleteScopeOptions: {
+    width: '100%',
+    gap: 8,
+  },
+  deleteScopeButton: {
+    paddingVertical: 13,
+    paddingHorizontal: 14,
+    borderRadius: 8,
+    backgroundColor: colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+  },
+  deleteScopeButtonDanger: {
+    backgroundColor: colors.expense,
+    borderColor: colors.expense,
+  },
+  deleteScopeButtonDangerText: {
+    color: colors.white,
+  },
+  deleteScopeButtonText: {
+    color: colors.textPrimary,
+    fontWeight: '600',
+    fontSize: 14,
+  },
+  deleteScopeCancel: {
+    alignSelf: 'center',
+    padding: 10,
+    marginTop: 2,
   },
   editScopeSubtitle: {
     fontSize: 14,

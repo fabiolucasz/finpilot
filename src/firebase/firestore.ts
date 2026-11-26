@@ -213,11 +213,17 @@ export async function createAccount(input: {
   return { id, ...input, balance_cents: input.initial_balance_cents, is_active: true };
 }
 
-export async function updateAccount(id: string, input: Record<string, unknown>) {
+export async function updateAccount(id: string, input: {
+  name?: string;
+  account_type?: string;
+  color?: string;
+  balance_cents?: number;
+}) {
   const patch: Record<string, unknown> = { updatedAt: serverTimestamp() };
   if (typeof input.name === 'string') patch.name = input.name.trim();
   if (typeof input.account_type === 'string') patch.accountType = input.account_type;
   if (typeof input.color === 'string') patch.color = input.color;
+  if (typeof input.balance_cents === 'number') patch.balanceCents = input.balance_cents;
   await updateDoc(userDocument('accounts', id), patch);
 }
 
@@ -258,7 +264,12 @@ export async function createCategory(input: {
   return { id, ...input, icon: input.icon ?? 'tag', color: input.color ?? '#6B7280', is_system_default: false };
 }
 
-export async function updateCategory(id: string, input: Record<string, unknown>) {
+export async function updateCategory(id: string, input: {
+  name?: string;
+  icon?: string;
+  color?: string;
+  type?: string;
+}) {
   const patch: Record<string, unknown> = {};
   if (typeof input.name === 'string') patch.name = input.name.trim();
   if (typeof input.icon === 'string') patch.icon = input.icon;
@@ -348,26 +359,105 @@ async function ensureDefaultAccount(): Promise<string> {
   return account.id;
 }
 
+const MAX_RECURRING_OCCURRENCES = 498;
+
+function dateString(date: Date) {
+  return date.getUTCFullYear() + '-' + String(date.getUTCMonth() + 1).padStart(2, '0') + '-' + String(date.getUTCDate()).padStart(2, '0');
+}
+
+function recurringDate(baseDate: Date, type: string, interval: number, index: number) {
+  const date = new Date(baseDate);
+  const step = interval * index;
+  if (type === 'daily') {
+    date.setUTCDate(date.getUTCDate() + step);
+  } else if (type === 'weekly') {
+    date.setUTCDate(date.getUTCDate() + step * 7);
+  } else if (type === 'yearly') {
+    const targetYear = date.getUTCFullYear() + step;
+    const month = date.getUTCMonth();
+    const day = date.getUTCDate();
+    const lastDay = new Date(Date.UTC(targetYear, month + 1, 0)).getUTCDate();
+    date.setUTCFullYear(targetYear, month, Math.min(day, lastDay));
+  } else {
+    const targetMonthIndex = date.getUTCMonth() + step;
+    const targetYear = date.getUTCFullYear() + Math.floor(targetMonthIndex / 12);
+    const targetMonth = targetMonthIndex % 12;
+    const day = date.getUTCDate();
+    const lastDay = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+    date.setUTCFullYear(targetYear, targetMonth, Math.min(day, lastDay));
+  }
+  return dateString(date);
+}
+
+function recurrenceDates(input: Record<string, any>, baseDateString: string) {
+  const type = input.recurrence_type as string | undefined;
+  if (!type) return [baseDateString];
+
+  const count = Number(type === 'installments' ? input.total_installments : input.recurrence_count);
+  if (!Number.isInteger(count) || count < 2) {
+    throw new Error('Informe pelo menos duas ocorrências para a repetição.');
+  }
+  if (count > MAX_RECURRING_OCCURRENCES) {
+    throw new Error('A repetição pode ter no máximo ' + MAX_RECURRING_OCCURRENCES + ' ocorrências por vez.');
+  }
+
+  const interval = Math.max(1, Number(input.recurrence_interval) || 1);
+  const baseDate = new Date(baseDateString + 'T12:00:00.000Z');
+  const endDate = input.recurrence_end_date ? String(input.recurrence_end_date).slice(0, 10) : null;
+  const dates: string[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const occurrenceDate = index === 0 ? baseDateString : recurringDate(baseDate, type, interval, index);
+    if (endDate && occurrenceDate > endDate) break;
+    dates.push(occurrenceDate);
+  }
+  if (dates.length < 2) throw new Error('A data final precisa permitir pelo menos duas ocorrências.');
+  return dates;
+}
+
 export async function createTransaction(input: Record<string, any>) {
   const uid = currentUserId();
   const accountId = input.account_id ?? await ensureDefaultAccount();
   const id = doc(userCollection('transactions')).id;
-  const payload = transactionPayload(id, { ...input, account_id: accountId }, uid, serverTimestamp());
-  const deltas = balanceDelta({
-    ...input,
-    account_id: accountId,
-    status: payload.status,
-  });
+  const baseDateString = String(input.transaction_date ?? new Date().toISOString()).slice(0, 10);
+  const dates = recurrenceDates(input, baseDateString);
+  const isRecurring = Boolean(input.recurrence_type);
+  const today = new Date().toISOString().slice(0, 10);
   const batch = writeBatch(firestore);
-  batch.set(userDocument('transactions', id), payload);
-  for (const [account, delta] of deltas) {
-    batch.update(userDocument('accounts', account), {
-      balanceCents: increment(delta),
-      updatedAt: serverTimestamp(),
-    });
+  const balanceChanges = new Map<string, number>();
+  const rootStatus = input.status ?? (isRecurring && baseDateString > today ? 'pending' : 'confirmed');
+
+  dates.forEach((occurrenceDate, index) => {
+    const occurrenceId = index === 0 ? id : doc(userCollection('transactions')).id;
+    const status = index === 0
+      ? rootStatus
+      : (occurrenceDate <= today ? (input.status ?? 'confirmed') : 'pending');
+    const occurrenceInput = {
+      ...input,
+      account_id: accountId,
+      transaction_date: occurrenceDate,
+      status,
+      parent_transaction_id: index === 0 ? (input.parent_transaction_id ?? null) : id,
+      installment_number: input.recurrence_type === 'installments' ? index + 1 : input.installment_number,
+      total_installments: input.recurrence_type === 'installments' ? dates.length : input.total_installments,
+    };
+    const payload = transactionPayload(occurrenceId, occurrenceInput, uid, serverTimestamp());
+    batch.set(userDocument('transactions', occurrenceId), payload);
+
+    for (const [account, delta] of balanceDelta(occurrenceInput)) {
+      balanceChanges.set(account, (balanceChanges.get(account) ?? 0) + delta);
+    }
+  });
+
+  for (const [account, delta] of balanceChanges) {
+    if (delta !== 0) {
+      batch.update(userDocument('accounts', account), {
+        balanceCents: increment(delta),
+        updatedAt: serverTimestamp(),
+      });
+    }
   }
   await batch.commit();
-  return { id, ...input, account_id: accountId, status: payload.status };
+  return { id, ...input, account_id: accountId, status: rootStatus };
 }
 
 export async function updateTransaction(id: string, input: Record<string, any>) {
@@ -426,25 +516,77 @@ export async function updateTransaction(id: string, input: Record<string, any>) 
   await batch.commit();
 }
 
-export async function deleteTransaction(id: string) {
-  const transactionRef = userDocument('transactions', id);
-  const snapshot = await getDoc(transactionRef);
-  if (!snapshot.exists()) return;
-  const data = snapshot.data();
-  const deltas = balanceDelta({
-    account_id: data.accountId,
-    destination_account_id: data.destinationAccountId,
-    amount_cents: data.amountCents,
-    type: data.type,
-    status: data.status,
-  });
+export async function deleteTransaction(id: string, scope: 'single' | 'future' | 'all' = 'single') {
+  const transactionSnapshot = await getDocs(userCollection('transactions'));
+  const targetSnapshot = transactionSnapshot.docs.find((item) => item.id === id);
+  if (!targetSnapshot) return;
+
+  const targetData = targetSnapshot.data();
+  const isRecurring = Boolean(targetData.recurrenceType || targetData.parentTransactionId);
+  const rootId = targetData.parentTransactionId || targetSnapshot.id;
+  const series = isRecurring
+    ? transactionSnapshot.docs.filter((item) => {
+        const itemData = item.data();
+        return item.id === rootId || itemData.parentTransactionId === rootId;
+      })
+    : [targetSnapshot];
+
+  const targetDate = toDateString(targetData.transactionDate) ?? '';
+  const toDelete = scope === 'all'
+    ? series
+    : scope === 'future' && isRecurring
+      ? series.filter((item) => (toDateString(item.data().transactionDate) ?? '') >= targetDate)
+      : [targetSnapshot];
+  const deletedIds = new Set(toDelete.map((item) => item.id));
+  const remaining = series
+    .filter((item) => !deletedIds.has(item.id))
+    .sort((a, b) =>
+      (toDateString(a.data().transactionDate) ?? '').localeCompare(toDateString(b.data().transactionDate) ?? ''),
+    );
+
   const batch = writeBatch(firestore);
-  batch.delete(transactionRef);
-  for (const [account, delta] of deltas) {
-    batch.update(userDocument('accounts', account), {
-      balanceCents: increment(-delta),
-      updatedAt: serverTimestamp(),
+  const balanceChanges = new Map<string, number>();
+
+  for (const item of toDelete) {
+    const itemData = item.data();
+    for (const [accountId, delta] of balanceDelta({
+      account_id: itemData.accountId,
+      destination_account_id: itemData.destinationAccountId,
+      amount_cents: itemData.amountCents,
+      type: itemData.type,
+      status: itemData.status,
+    })) {
+      balanceChanges.set(accountId, (balanceChanges.get(accountId) ?? 0) - delta);
+    }
+    batch.delete(userDocument('transactions', item.id));
+  }
+
+  if (isRecurring && remaining.length > 0) {
+    const newRootId = remaining[0].id;
+    const occurrenceCount = remaining.length;
+    remaining.forEach((item, index) => {
+      const itemData = item.data();
+      const updates: Record<string, unknown> = {
+        parentTransactionId: index === 0 ? null : newRootId,
+        updatedAt: serverTimestamp(),
+      };
+      if (itemData.recurrenceType === 'installments') {
+        updates.installmentNumber = index + 1;
+        updates.totalInstallments = occurrenceCount;
+      } else if (itemData.recurrenceType) {
+        updates.recurrenceCount = occurrenceCount;
+      }
+      batch.update(userDocument('transactions', item.id), updates);
     });
+  }
+
+  for (const [accountId, delta] of balanceChanges) {
+    if (delta !== 0) {
+      batch.update(userDocument('accounts', accountId), {
+        balanceCents: increment(delta),
+        updatedAt: serverTimestamp(),
+      });
+    }
   }
   await batch.commit();
 }

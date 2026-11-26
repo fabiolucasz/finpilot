@@ -172,9 +172,9 @@ export const useUpdateTransaction = () => {
 export const useDeleteTransaction = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
-      if (Platform.OS !== 'web') return deleteFirestoreTransaction(id);
-      await api.delete(`/api/v1/transactions/${id}`);
+    mutationFn: async ({ id, scope }: { id: string; scope: 'single' | 'future' | 'all' }) => {
+      if (Platform.OS !== 'web') return deleteFirestoreTransaction(id, scope);
+      await api.delete(`/api/v1/transactions/${id}?scope=${scope}`);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['transactions'] });

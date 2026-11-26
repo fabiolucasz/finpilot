@@ -11,6 +11,11 @@ service cloud.firestore {
         && request.resource.data.userId == uid;
     }
 
+    function isWholeNumber(value) {
+      return (value is int || value is float)
+        && value == math.floor(value);
+    }
+
     function nullableString(data, field, maxLength) {
       return !(field in data)
         || data[field] == null
@@ -20,7 +25,7 @@ service cloud.firestore {
     function nullableInteger(data, field, minValue, maxValue) {
       return !(field in data)
         || data[field] == null
-        || (data[field] is int && data[field] >= minValue && data[field] <= maxValue);
+        || (isWholeNumber(data[field]) && data[field] >= minValue && data[field] <= maxValue);
     }
 
     function nullableTimestamp(data, field) {
@@ -40,7 +45,7 @@ service cloud.firestore {
         && validId(uid, accountId)
         && data.name is string && data.name.size() > 0 && data.name.size() <= 100
         && data.accountType in ['checking', 'savings', 'cash_wallet', 'credit_card', 'investment']
-        && data.balanceCents is int
+        && isWholeNumber(data.balanceCents)
         && data.balanceCents >= -9000000000000000
         && data.balanceCents <= 9000000000000000
         && data.currency is string && data.currency.size() == 3
@@ -100,7 +105,8 @@ service cloud.firestore {
           || (data.categoryId is string
             && exists(/databases/$(database)/documents/users/$(uid)/categories/$(data.categoryId))))
         && (data.type != 'transfer' || data.destinationAccountId is string)
-        && data.amountCents is int && data.amountCents > 0 && data.amountCents <= 9000000000000000
+        && isWholeNumber(data.amountCents)
+        && data.amountCents > 0 && data.amountCents <= 9000000000000000
         && data.type in ['income', 'expense', 'transfer']
         && data.description is string && data.description.size() > 0 && data.description.size() <= 255
         && data.transactionDate is timestamp
@@ -115,7 +121,7 @@ service cloud.firestore {
         && nullableTimestamp(data, 'recurrenceEndDate')
         && (data.parentTransactionId == null
           || (data.parentTransactionId is string
-            && exists(/databases/$(database)/documents/users/$(uid)/transactions/$(data.parentTransactionId))))
+            && existsAfter(/databases/$(database)/documents/users/$(uid)/transactions/$(data.parentTransactionId))))
         && nullableInteger(data, 'installmentNumber', 1, 100000)
         && nullableInteger(data, 'totalInstallments', 1, 100000)
         && data.createdAt is timestamp

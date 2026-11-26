@@ -9,17 +9,28 @@ import {
   Modal,
   TextInput,
   ActivityIndicator,
+  Alert,
 } from 'react-native';
 import { FontAwesome } from '@expo/vector-icons';
 import { colors } from '../../src/constants/theme';
 import { Card } from '../../src/components/ui/Card';
-import { useAccounts, useCreateAccount, type FinancialAccount } from '../../src/hooks/useAccounts';
+import {
+  useAccounts,
+  useCreateAccount,
+  useUpdateAccount,
+  useDeleteAccount,
+  type FinancialAccount,
+} from '../../src/hooks/useAccounts';
+import { centsToMoneyInput, moneyInputToCents, formatMoneyInput } from '../../src/utils/money';
 
 export default function AccountsScreen() {
   const { data: accounts, isLoading, isError, refetch } = useAccounts();
   const createAccountMutation = useCreateAccount();
+  const updateAccountMutation = useUpdateAccount();
+  const deleteAccountMutation = useDeleteAccount();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingAccount, setEditingAccount] = useState<FinancialAccount | null>(null);
   const [accountName, setAccountName] = useState('');
   const [accountType, setAccountType] = useState<
     'checking' | 'savings' | 'cash_wallet' | 'credit_card' | 'investment'
@@ -68,33 +79,76 @@ export default function AccountsScreen() {
     }
   };
 
-  const handleCreateAccount = async () => {
+  const openCreateAccount = () => {
+    setEditingAccount(null);
+    setAccountName('');
+    setAccountType('cash_wallet');
+    setInitialBalance('');
+    setErrorMsg(null);
+    setIsModalOpen(true);
+  };
+
+  const openEditAccount = (account: FinancialAccount) => {
+    setEditingAccount(account);
+    setAccountName(account.name);
+    setAccountType(account.account_type);
+    setInitialBalance(centsToMoneyInput(account.balance_cents));
+    setErrorMsg(null);
+    setIsModalOpen(true);
+  };
+
+  const handleDeleteAccount = (account: FinancialAccount) => {
+    const remove = async () => {
+      try {
+        await deleteAccountMutation.mutateAsync(account.id);
+      } catch {
+        Alert.alert('Erro', 'Não foi possível excluir a carteira.');
+      }
+    };
+    if (typeof globalThis.confirm === 'function') {
+      if (globalThis.confirm('Excluir ' + account.name + '?')) void remove();
+    } else {
+      Alert.alert('Excluir carteira?', 'Deseja excluir ' + account.name + '?', [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Excluir', style: 'destructive', onPress: () => void remove() },
+      ]);
+    }
+  };
+
+  const handleSaveAccount = async () => {
     if (!accountName.trim()) {
       setErrorMsg('Informe o nome da conta ou carteira.');
       return;
     }
 
-    const cleanBalance = initialBalance.replace(/\./g, '').replace(',', '.');
-    const numericBalance = cleanBalance ? parseFloat(cleanBalance) : 0;
-    if (isNaN(numericBalance)) {
+    let balanceCents: number;
+    try {
+      balanceCents = moneyInputToCents(initialBalance);
+    } catch {
       setErrorMsg('Informe um valor de saldo válido.');
       return;
     }
 
-    const initial_balance_cents = Math.round(numericBalance * 100);
-
     try {
-      await createAccountMutation.mutateAsync({
-        name: accountName.trim(),
-        account_type: accountType,
-        initial_balance_cents,
-      });
+      if (editingAccount) {
+        await updateAccountMutation.mutateAsync({
+          id: editingAccount.id,
+          data: { name: accountName.trim(), account_type: accountType, balance_cents: balanceCents },
+        });
+      } else {
+        await createAccountMutation.mutateAsync({
+          name: accountName.trim(),
+          account_type: accountType,
+          initial_balance_cents: balanceCents,
+        });
+      }
       setIsModalOpen(false);
+      setEditingAccount(null);
       setAccountName('');
       setInitialBalance('');
       setErrorMsg(null);
     } catch (err: any) {
-      setErrorMsg(err.response?.data?.message || 'Erro ao criar conta.');
+      setErrorMsg(err.response?.data?.message || 'Erro ao salvar conta.');
     }
   };
 
@@ -107,7 +161,7 @@ export default function AccountsScreen() {
             <Text style={styles.title}>Contas e Carteiras</Text>
             <Text style={styles.subtitle}>Gerencie suas contas manuais e carteiras de dinheiro</Text>
           </View>
-          <TouchableOpacity style={styles.primaryButton} onPress={() => setIsModalOpen(true)}>
+          <TouchableOpacity style={styles.primaryButton} onPress={openCreateAccount}>
             <FontAwesome name="plus" size={14} color={colors.white} />
             <Text style={styles.primaryButtonText}>Nova Conta</Text>
           </TouchableOpacity>
@@ -146,6 +200,14 @@ export default function AccountsScreen() {
                     >
                       {formatBRL(acc.balance_cents)}
                     </Text>
+                    <View style={styles.accountActions}>
+                      <TouchableOpacity onPress={() => openEditAccount(acc)} accessibilityLabel="Editar carteira">
+                        <FontAwesome name="pencil" size={15} color={colors.primary} />
+                      </TouchableOpacity>
+                      <TouchableOpacity onPress={() => handleDeleteAccount(acc)} accessibilityLabel="Excluir carteira">
+                        <FontAwesome name="trash" size={15} color={colors.expense} />
+                      </TouchableOpacity>
+                    </View>
                   </View>
                 </View>
               </Card>
@@ -185,7 +247,7 @@ export default function AccountsScreen() {
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Nova Conta ou Carteira</Text>
+              <Text style={styles.modalTitle}>{editingAccount ? 'Editar Conta ou Carteira' : 'Nova Conta ou Carteira'}</Text>
               <TouchableOpacity onPress={() => setIsModalOpen(false)}>
                 <FontAwesome name="times" size={20} color={colors.textMuted} />
               </TouchableOpacity>
@@ -234,14 +296,14 @@ export default function AccountsScreen() {
                 ))}
               </View>
 
-              <Text style={styles.inputLabel}>Saldo Inicial (R$)</Text>
+              <Text style={styles.inputLabel}>{editingAccount ? 'Saldo atual (R$)' : 'Saldo inicial (R$)'}</Text>
               <TextInput
                 style={styles.modalInput}
                 placeholder="0,00"
                 placeholderTextColor={colors.textMuted}
                 keyboardType="numeric"
                 value={initialBalance}
-                onChangeText={setInitialBalance}
+                onChangeText={(value) => setInitialBalance(formatMoneyInput(value))}
               />
 
               {errorMsg && <Text style={styles.errorBanner}>{errorMsg}</Text>}
@@ -256,13 +318,13 @@ export default function AccountsScreen() {
 
                 <TouchableOpacity
                   style={styles.saveButton}
-                  onPress={handleCreateAccount}
-                  disabled={createAccountMutation.isPending}
+                  onPress={handleSaveAccount}
+                  disabled={createAccountMutation.isPending || updateAccountMutation.isPending}
                 >
-                  {createAccountMutation.isPending ? (
+                  {createAccountMutation.isPending || updateAccountMutation.isPending ? (
                     <ActivityIndicator size="small" color={colors.white} />
                   ) : (
-                    <Text style={styles.saveButtonText}>Criar Conta</Text>
+                    <Text style={styles.saveButtonText}>{editingAccount ? 'Salvar Alterações' : 'Criar Conta'}</Text>
                   )}
                 </TouchableOpacity>
               </View>
@@ -371,6 +433,12 @@ const styles = StyleSheet.create({
   },
   balanceContainer: {
     alignItems: 'flex-end',
+    gap: 8,
+  },
+  accountActions: {
+    flexDirection: 'row',
+    gap: 16,
+    paddingRight: 3,
   },
   accountBalance: {
     fontSize: 15,

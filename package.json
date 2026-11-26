@@ -12,11 +12,11 @@
     "test": "jest"
   },
   "dependencies": {
+    "@expo/vector-icons": "^15.0.2",
+    "@react-native-async-storage/async-storage": "^2.2.0",
     "@react-native-firebase/app": "27.1.0",
     "@react-native-firebase/auth": "27.1.0",
     "@react-native-firebase/firestore": "27.1.0",
-    "@expo/vector-icons": "^15.0.2",
-    "@react-native-async-storage/async-storage": "^2.2.0",
     "@react-native-google-signin/google-signin": "^17.0.0",
     "@tanstack/react-query": "^5.62.11",
     "axios": "^1.7.9",
@@ -28,6 +28,7 @@
     "expo-linking": "~57.0.14",
     "expo-router": "~57.0.31",
     "expo-secure-store": "~57.0.4",
+    "expo-splash-screen": "~57.0.12",
     "expo-status-bar": "~57.0.1",
     "expo-web-browser": "~57.0.3",
     "react": "19.2.3",

@@ -3,6 +3,8 @@
     "name": "FinPilot",
     "slug": "finpilot",
     "version": "1.0.0",
+    "icon": "./assets/finpilot_app_icon_1024.png",
+
     "orientation": "portrait",
     "scheme": "finpilot",
     "userInterfaceStyle": "dark",
@@ -13,10 +15,17 @@
     },
     "android": {
       "adaptiveIcon": {
+        "foregroundImage": "./assets/finpilot_app_icon_1024.png",
         "backgroundColor": "#0B0F19"
       },
       "package": "com.fabiolucasz.finpilot",
-      "googleServicesFile": "./google-services.json"
+      "googleServicesFile": "./google-services.json",
+      "gradleProperties": {
+        "org.gradle.jvmargs": "-Xmx4096m -XX:MaxMetaspaceSize=1024m -XX:+UseG1GC",
+        "org.gradle.caching": "true",
+        "org.gradle.parallel": "true",
+        "kotlin.incremental": "true"
+      }
     },
     "web": {
       "bundler": "metro"
@@ -25,7 +34,17 @@
       "expo-router",
       "expo-web-browser",
       "@react-native-firebase/app",
-      "@react-native-firebase/auth"
+      "@react-native-firebase/auth",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/finpilot_splash_1080x1920.png",
+          "imageWidth": 300,
+          "resizeMode": "contain",
+          "backgroundColor": "#0B0F19"
+        }
+      ],
+      "./plugins/with-firebase-android-versions"
     ],
     "extra": {
       "router": {

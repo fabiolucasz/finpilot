@@ -33,6 +33,7 @@ export interface AccountUpdateInput {
   name?: string;
   account_type?: 'checking' | 'savings' | 'cash_wallet' | 'credit_card' | 'investment';
   color?: string;
+  balance_cents?: number;
 }
 
 export const useAccounts = () => {
