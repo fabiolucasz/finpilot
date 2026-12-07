@@ -424,7 +424,7 @@ export async function createTransaction(input: Record<string, any>) {
   const today = new Date().toISOString().slice(0, 10);
   const batch = writeBatch(firestore);
   const balanceChanges = new Map<string, number>();
-  const rootStatus = input.status ?? (isRecurring && baseDateString > today ? 'pending' : 'confirmed');
+  const rootStatus = input.status ?? (baseDateString > today ? 'pending' : 'confirmed');
 
   dates.forEach((occurrenceDate, index) => {
     const occurrenceId = index === 0 ? id : doc(userCollection('transactions')).id;
@@ -599,18 +599,20 @@ export async function getDashboard(year?: number, month?: number) {
   const monthKey = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}`;
   const previousDate = new Date(selectedYear, selectedMonth - 2, 1);
   const previousMonthKey = `${previousDate.getFullYear()}-${String(previousDate.getMonth() + 1).padStart(2, '0')}`;
-  const confirmed = transactions.filter((transaction) => transaction.status === 'confirmed');
-  const current = confirmed.filter((transaction) => transaction.transaction_date.startsWith(monthKey));
-  const previous = confirmed.filter((transaction) => transaction.transaction_date.startsWith(previousMonthKey));
+
+  const current = transactions.filter((transaction: any) => transaction.transaction_date.startsWith(monthKey));
+  const previous = transactions.filter((transaction: any) => transaction.transaction_date.startsWith(previousMonthKey));
+
   const sumType = (items: typeof transactions, type: string) =>
-    items.filter((transaction) => transaction.type === type)
-      .reduce((sum, transaction) => sum + transaction.amount_cents, 0);
+    items.filter((transaction: any) => transaction.type === type)
+      .reduce((sum: number, transaction: any) => sum + transaction.amount_cents, 0);
   const income = sumType(current, 'income');
   const expense = sumType(current, 'expense');
   const previousIncome = sumType(previous, 'income');
   const previousExpense = sumType(previous, 'expense');
   const percentChange = (value: number, previousValue: number) =>
     previousValue === 0 ? null : ((value - previousValue) / previousValue) * 100;
+
   const expensesByCategory = new Map<string, { name: string; icon: string; color: string; amount: number }>();
   for (const transaction of current) {
     if (transaction.type !== 'expense') continue;
@@ -635,8 +637,33 @@ export async function getDashboard(year?: number, month?: number) {
     }))
     .sort((a, b) => b.amount_cents - a.amount_cents);
 
+  // Calculate cumulative total balance up to the end of the selected month
+  const lastDayOfMonth = new Date(selectedYear, selectedMonth, 0).getDate();
+  const monthEndStr = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-${String(lastDayOfMonth).padStart(2, '0')}`;
+
+  let totalBalanceCents = accounts.reduce((sum: number, account: any) => sum + account.balance_cents, 0);
+
+  for (const transaction of transactions) {
+    const amount = transaction.amount_cents;
+    const isIncome = transaction.type === 'income';
+    const isExpense = transaction.type === 'expense';
+    if (!isIncome && !isExpense) continue;
+
+    const delta = isIncome ? amount : -amount;
+
+    if (transaction.transaction_date > monthEndStr) {
+      if (transaction.status === 'confirmed') {
+        totalBalanceCents -= delta;
+      }
+    } else {
+      if (transaction.status === 'pending') {
+        totalBalanceCents += delta;
+      }
+    }
+  }
+
   return {
-    total_balance_cents: accounts.reduce((sum, account) => sum + account.balance_cents, 0),
+    total_balance_cents: totalBalanceCents,
     month_income_cents: income,
     month_expense_cents: expense,
     month_net_cents: income - expense,
@@ -650,9 +677,9 @@ export async function getDashboard(year?: number, month?: number) {
     },
     spending_by_category: spendingByCategory,
     recent_transactions: [...current]
-      .sort((a, b) => b.transaction_date.localeCompare(a.transaction_date))
+      .sort((a: any, b: any) => b.transaction_date.localeCompare(a.transaction_date))
       .slice(0, 10)
-      .map((transaction) => ({
+      .map((transaction: any) => ({
         id: transaction.id,
         description: transaction.description,
         amount_cents: transaction.amount_cents,

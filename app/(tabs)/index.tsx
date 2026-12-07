@@ -44,41 +44,63 @@ type DashboardResponse = {
 
 export default function DashboardScreen(): React.JSX.Element {
   const { state } = useAuth();
-  const [periodFilter, setPeriodFilter] = useState<'current' | 'future'>('current');
-  
+
   const now = new Date();
-  const currentYear = now.getFullYear();
-  const currentMonth = now.getMonth() + 1;
-  
-  // Calculate future month (next month)
-  const futureDate = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-  const futureYear = futureDate.getFullYear();
-  const futureMonth = futureDate.getMonth() + 1;
+  const [currentYear, setCurrentYear] = useState(now.getFullYear());
+  const [currentMonth, setCurrentMonth] = useState(now.getMonth()); // 0-indexed
+
+  const handlePreviousMonth = () => {
+    if (currentMonth === 0) {
+      setCurrentMonth(11);
+      setCurrentYear((prev) => prev - 1);
+    } else {
+      setCurrentMonth((prev) => prev - 1);
+    }
+  };
+
+  const handleNextMonth = () => {
+    if (currentMonth === 11) {
+      setCurrentMonth(0);
+      setCurrentYear((prev) => prev + 1);
+    } else {
+      setCurrentMonth((prev) => prev + 1);
+    }
+  };
+
+  const handleCurrentMonth = () => {
+    const today = new Date();
+    setCurrentYear(today.getFullYear());
+    setCurrentMonth(today.getMonth());
+  };
+
+  const getMonthName = (monthIndex: number) => {
+    const months = [
+      'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+      'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+    ];
+    return months[monthIndex];
+  };
+
+  const selectedYear = currentYear;
+  const selectedMonth = currentMonth + 1; // 1-indexed
 
   const { data, isLoading, error, refetch } = useQuery<DashboardResponse>({
-    queryKey: ['dashboard', periodFilter],
+    queryKey: ['dashboard', selectedYear, selectedMonth],
     queryFn: async () => {
-      const params: any = {};
-      if (periodFilter === 'current') {
-        params.year = currentYear;
-        params.month = currentMonth;
-      } else if (periodFilter === 'future') {
-        params.year = futureYear;
-        params.month = futureMonth;
-      }
       if (Platform.OS !== 'web') {
-        return getFirestoreDashboard(params.year, params.month);
+        return getFirestoreDashboard(selectedYear, selectedMonth);
       }
-      const res = await api.get('/api/v1/analytics/dashboard', { params });
+      const res = await api.get('/api/v1/analytics/dashboard', {
+        params: { year: selectedYear, month: selectedMonth },
+      });
       return res.data;
     },
     enabled: !!state.user,
   });
 
-  // Refetch when period filter changes
   React.useEffect(() => {
     refetch();
-  }, [periodFilter, refetch]);
+  }, [selectedYear, selectedMonth, refetch]);
 
   if (isLoading) {
     return (
@@ -142,26 +164,31 @@ export default function DashboardScreen(): React.JSX.Element {
       {/* Header */}
       <Text style={styles.title}>Dashboard Financeiro</Text>
 
-      {/* Balance card */}
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Saldo Total</Text>
-        <Text style={styles.balance}>{formatBRL(data.total_balance_cents)}</Text>
+      {/* Month Navigation */}
+      <View style={styles.monthNavigation}>
+        <TouchableOpacity
+          style={styles.monthNavButton}
+          onPress={handlePreviousMonth}
+          accessibilityLabel="Mês anterior"
+        >
+          <FontAwesome name="chevron-left" size={16} color={colors.textPrimary} />
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.monthNavCenter} onPress={handleCurrentMonth}>
+          <Text style={styles.monthNavText}>{getMonthName(currentMonth)} {currentYear}</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.monthNavButton}
+          onPress={handleNextMonth}
+          accessibilityLabel="Próximo mês"
+        >
+          <FontAwesome name="chevron-right" size={16} color={colors.textPrimary} />
+        </TouchableOpacity>
       </View>
 
-      {/* Period filter */}
-      <View style={styles.filterRow}>
-        <TouchableOpacity
-          style={[styles.filterButton, periodFilter === 'current' && styles.filterButtonActive]}
-          onPress={() => setPeriodFilter('current')}
-        >
-          <Text style={[styles.filterText, periodFilter === 'current' && styles.filterTextActive]}>Mês Atual</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.filterButton, periodFilter === 'future' && styles.filterButtonActive]}
-          onPress={() => setPeriodFilter('future')}
-        >
-          <Text style={[styles.filterText, periodFilter === 'future' && styles.filterTextActive]}>Futuro</Text>
-        </TouchableOpacity>
+      {/* Balance card */}
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Saldo Total ({getMonthName(currentMonth)})</Text>
+        <Text style={styles.balance}>{formatBRL(data.total_balance_cents)}</Text>
       </View>
 
       {/* Income / Expense summary */}
@@ -180,38 +207,46 @@ export default function DashboardScreen(): React.JSX.Element {
         </View>
       </View>
 
-      {/* Spending by category - simple list */}
+      {/* Spending by category */}
       <Text style={styles.sectionTitle}>Despesas por Categoria</Text>
-      {data.spending_by_category.map(cat => (
-        <View key={cat.category_id ?? cat.category_name} style={styles.categoryRow}>
-          <View style={[styles.categoryBadge, { backgroundColor: cat.color }]}> 
-            <FontAwesome 
-              name={getIconForCategory(cat.icon) as any}
-              size={16}
-              color={colors.white}
-            />
+      {data.spending_by_category.length === 0 ? (
+        <Text style={styles.emptyText}>Nenhuma despesa neste mês.</Text>
+      ) : (
+        data.spending_by_category.map((cat) => (
+          <View key={cat.category_id ?? cat.category_name} style={styles.categoryRow}>
+            <View style={[styles.categoryBadge, { backgroundColor: cat.color }]}>
+              <FontAwesome
+                name={getIconForCategory(cat.icon) as any}
+                size={16}
+                color={colors.white}
+              />
+            </View>
+            <View style={styles.categoryInfo}>
+              <Text style={styles.categoryName}>{cat.category_name}</Text>
+              <Text style={styles.categoryPercent}>{cat.percentage.toFixed(1)}%</Text>
+            </View>
+            <Text style={styles.categoryAmount}>{formatBRL(cat.amount_cents)}</Text>
           </View>
-          <View style={styles.categoryInfo}>
-            <Text style={styles.categoryName}>{cat.category_name}</Text>
-            <Text style={styles.categoryPercent}>{cat.percentage.toFixed(1)}%</Text>
-          </View>
-          <Text style={styles.categoryAmount}>{formatBRL(cat.amount_cents)}</Text>
-        </View>
-      ))}
+        ))
+      )}
 
       {/* Recent transactions */}
       <Text style={styles.sectionTitle}>Transações Recentes</Text>
-      {data.recent_transactions.map(tx => (
-        <View key={tx.id} style={styles.txRow}>
-          <View style={styles.txInfo}>
-            <Text style={styles.txDesc}>{tx.description}</Text>
-            <Text style={styles.txDate}>{formatDate(tx.transaction_date)}</Text>
+      {data.recent_transactions.length === 0 ? (
+        <Text style={styles.emptyText}>Nenhuma transação encontrada para este mês.</Text>
+      ) : (
+        data.recent_transactions.map((tx) => (
+          <View key={tx.id} style={styles.txRow}>
+            <View style={styles.txInfo}>
+              <Text style={styles.txDesc}>{tx.description}</Text>
+              <Text style={styles.txDate}>{formatDate(tx.transaction_date)}</Text>
+            </View>
+            <Text style={[styles.txAmount, { color: tx.type === 'income' ? colors.income : colors.expense }]}>
+              {tx.type === 'income' ? '+' : '-'}{formatBRL(Math.abs(tx.amount_cents))}
+            </Text>
           </View>
-          <Text style={[styles.txAmount, { color: tx.type === 'income' ? colors.income : colors.expense }]}> 
-            {tx.type === 'income' ? '+' : '-'}{formatBRL(Math.abs(tx.amount_cents))}
-          </Text>
-        </View>
-      ))}
+        ))
+      )}
     </ScrollView>
   );
 }
@@ -237,7 +272,31 @@ const styles = StyleSheet.create({
   title: {
     ...typography.h2,
     color: colors.textPrimary,
+    marginBottom: spacing.md,
+  },
+  monthNavigation: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: colors.surface,
+    borderRadius: radii.md,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
     marginBottom: spacing.lg,
+  },
+  monthNavButton: {
+    padding: spacing.xs,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  monthNavCenter: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+  },
+  monthNavText: {
+    ...typography.body,
+    color: colors.textPrimary,
+    fontWeight: '600',
   },
   card: {
     backgroundColor: colors.surface,
@@ -253,30 +312,6 @@ const styles = StyleSheet.create({
   balance: {
     ...typography.h1,
     color: colors.primary,
-  },
-  filterRow: {
-    flexDirection: 'row',
-    marginBottom: spacing.lg,
-    backgroundColor: colors.surface,
-    borderRadius: radii.md,
-    padding: spacing.xs,
-  },
-  filterButton: {
-    flex: 1,
-    paddingVertical: spacing.sm,
-    alignItems: 'center',
-    borderRadius: radii.sm,
-  },
-  filterButtonActive: {
-    backgroundColor: colors.primary,
-  },
-  filterText: {
-    ...typography.body,
-    color: colors.textSecondary,
-  },
-  filterTextActive: {
-    color: colors.white,
-    fontWeight: '600',
   },
   row: {
     flexDirection: 'row',
@@ -311,6 +346,12 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     marginTop: spacing.lg,
     marginBottom: spacing.sm,
+  },
+  emptyText: {
+    ...typography.body,
+    color: colors.textSecondary,
+    fontStyle: 'italic',
+    marginVertical: spacing.sm,
   },
   categoryRow: {
     flexDirection: 'row',
