@@ -14,7 +14,19 @@ import {
   writeBatch,
 } from '@react-native-firebase/firestore';
 
-export const firestore = getFirestore(getApp(), 'finpilot');
+let _firestoreInstance: any = null;
+export const getFirestoreDb = () => {
+  if (!_firestoreInstance) {
+    _firestoreInstance = getFirestore(getApp(), 'finpilot');
+  }
+  return _firestoreInstance;
+};
+
+export const firestore = new Proxy({} as any, {
+  get(_target, prop) {
+    return (getFirestoreDb() as any)[prop];
+  },
+});
 
 const currentUserId = (): string => {
   const uid = getAuth().currentUser?.uid;
