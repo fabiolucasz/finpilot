@@ -192,12 +192,67 @@ export async function ensureFirebaseUserProfile(user: {
   };
 }
 
-export async function listAccounts() {
-  const snapshot = await getDocs(userCollection('accounts'));
-  return snapshot.docs
+export async function listAccounts(year?: number, month?: number) {
+  const [accountSnapshot, transactionSnapshot, categoryDocs] = await Promise.all([
+    getDocs(userCollection('accounts')),
+    getDocs(userCollection('transactions')),
+    getDocs(userCollection('categories')),
+  ]);
+
+  const now = new Date();
+  const selectedYear = year ?? now.getFullYear();
+  const selectedMonth = month ?? now.getMonth() + 1;
+  const lastDayOfMonth = new Date(selectedYear, selectedMonth, 0).getDate();
+  const monthEndStr = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-${String(lastDayOfMonth).padStart(2, '0')}`;
+
+  const accountNames = new Map<string, string>(
+    accountSnapshot.docs.map((item: any) => [item.id, item.data().name] as [string, string]),
+  );
+  const categories = new Map<string, any>(
+    categoryDocs.docs.map((item: any) => [item.id, categoryFromDoc(item)] as [string, any]),
+  );
+
+  const allTransactions = transactionSnapshot.docs.map((item: any) =>
+    transactionFromDoc(item, accountNames, categories),
+  );
+
+  const rawAccounts = accountSnapshot.docs
     .map(accountFromDoc)
-    .filter((account) => account.is_active)
-    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+    .filter((account: any) => account.is_active)
+    .sort((a: any, b: any) => a.created_at.localeCompare(b.created_at));
+
+  return rawAccounts.map((account: any) => {
+    let effectiveBalance = account.balance_cents;
+
+    for (const tx of allTransactions) {
+      let delta = 0;
+      if (tx.type === 'income' && tx.account_id === account.id) {
+        delta = tx.amount_cents;
+      } else if (tx.type === 'expense' && tx.account_id === account.id) {
+        delta = -tx.amount_cents;
+      } else if (tx.type === 'transfer') {
+        if (tx.account_id === account.id) delta = -tx.amount_cents;
+        if (tx.destination_account_id === account.id) delta = tx.amount_cents;
+      }
+
+      if (delta === 0) continue;
+
+      if (tx.transaction_date > monthEndStr) {
+        if (tx.status === 'confirmed') {
+          effectiveBalance -= delta;
+        }
+      } else {
+        if (tx.status === 'pending') {
+          effectiveBalance += delta;
+        }
+      }
+    }
+
+    return {
+      ...account,
+      balance_cents: effectiveBalance,
+    };
+  });
 }
 
 export async function createAccount(input: {
@@ -604,13 +659,17 @@ export async function deleteTransaction(id: string, scope: 'single' | 'future' |
 }
 
 export async function getDashboard(year?: number, month?: number) {
-  const [accounts, transactions] = await Promise.all([listAccounts(), listTransactions()]);
   const now = new Date();
   const selectedYear = year ?? now.getFullYear();
   const selectedMonth = month ?? now.getMonth() + 1;
   const monthKey = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}`;
   const previousDate = new Date(selectedYear, selectedMonth - 2, 1);
   const previousMonthKey = `${previousDate.getFullYear()}-${String(previousDate.getMonth() + 1).padStart(2, '0')}`;
+
+  const [accounts, transactions] = await Promise.all([
+    listAccounts(selectedYear, selectedMonth),
+    listTransactions(),
+  ]);
 
   const current = transactions.filter((transaction: any) => transaction.transaction_date.startsWith(monthKey));
   const previous = transactions.filter((transaction: any) => transaction.transaction_date.startsWith(previousMonthKey));
@@ -649,30 +708,7 @@ export async function getDashboard(year?: number, month?: number) {
     }))
     .sort((a, b) => b.amount_cents - a.amount_cents);
 
-  // Calculate cumulative total balance up to the end of the selected month
-  const lastDayOfMonth = new Date(selectedYear, selectedMonth, 0).getDate();
-  const monthEndStr = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-${String(lastDayOfMonth).padStart(2, '0')}`;
-
-  let totalBalanceCents = accounts.reduce((sum: number, account: any) => sum + account.balance_cents, 0);
-
-  for (const transaction of transactions) {
-    const amount = transaction.amount_cents;
-    const isIncome = transaction.type === 'income';
-    const isExpense = transaction.type === 'expense';
-    if (!isIncome && !isExpense) continue;
-
-    const delta = isIncome ? amount : -amount;
-
-    if (transaction.transaction_date > monthEndStr) {
-      if (transaction.status === 'confirmed') {
-        totalBalanceCents -= delta;
-      }
-    } else {
-      if (transaction.status === 'pending') {
-        totalBalanceCents += delta;
-      }
-    }
-  }
+  const totalBalanceCents = accounts.reduce((sum: number, account: any) => sum + account.balance_cents, 0);
 
   return {
     total_balance_cents: totalBalanceCents,
