@@ -92,8 +92,8 @@ export default function LoginScreen() {
             <Text style={styles.resetLink}>Esqueci minha senha</Text>
           </TouchableOpacity>
 
-          {notice && <Text style={styles.notice}>{notice}</Text>}
-          {error && <Text style={styles.error}>{error}</Text>}
+          {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+          {error ? <Text style={styles.error}>{error}</Text> : null}
 
           <Button
             title="Entrar"

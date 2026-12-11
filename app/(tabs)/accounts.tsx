@@ -306,7 +306,7 @@ export default function AccountsScreen() {
                 onChangeText={(value) => setInitialBalance(formatMoneyInput(value))}
               />
 
-              {errorMsg && <Text style={styles.errorBanner}>{errorMsg}</Text>}
+              {errorMsg ? <Text style={styles.errorBanner}>{errorMsg}</Text> : null}
 
               <View style={styles.modalButtonsRow}>
                 <TouchableOpacity

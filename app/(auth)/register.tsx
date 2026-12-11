@@ -88,7 +88,7 @@ export default function RegisterScreen() {
             secureTextEntry
           />
 
-          {error && <Text style={styles.error}>{error}</Text>}
+          {error ? <Text style={styles.error}>{error}</Text> : null}
 
           <Button
             title="Criar conta"
