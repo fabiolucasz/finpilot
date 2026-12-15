@@ -183,3 +183,6 @@ tsconfig.json.*
 *service-account*.json
 *serviceAccount*.json
 *-firebase-adminsdk-*.json
+
+# Artifacts
+.artifacts/

@@ -1,4 +1,0 @@
-- `[x]` 1. Ajustar SafeArea em todas as telas para evitar sobreposição com a Status Bar
-- `[x]` 2. Garantir KeyboardAvoidingView em formulários para o teclado não cobrir os inputs
-- `[x]` 3. Implementar orçamentos por categoria com persistência e alertas (50%, 80%, 90%, 100%) na aba Planejamento
-- `[x]` 4. Verificação de tipos (`npm run typecheck`)
