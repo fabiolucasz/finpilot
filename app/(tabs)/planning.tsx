@@ -14,7 +14,6 @@ export default function PlanningScreen() {
   const now = new Date();
   const [currentYear, setCurrentYear] = useState(now.getFullYear());
   const [currentMonth, setCurrentMonth] = useState(now.getMonth()); // 0-indexed
-  const [filterType, setFilterType] = useState<'ALL' | 'INCOME' | 'EXPENSE'>('ALL');
 
   // Category budgets state
   const [budgets, setBudgets] = useState<Record<string, number>>({});
@@ -109,40 +108,56 @@ export default function PlanningScreen() {
   const expenseGrowth = percentChange(currExpense, prevExpense);
 
   const categoryAnalysis = useMemo(() => {
-    const map = new Map<string, { name: string; color: string; icon: string; amount: number }>();
+    const map = new Map<string, { name: string; color: string; icon: string; type: string; amount: number }>();
     for (const tx of currentMonthTransactions) {
-      if (filterType === 'INCOME' && tx.type !== 'income') continue;
-      if (filterType === 'EXPENSE' && tx.type !== 'expense') continue;
-      if (filterType === 'ALL' && tx.type === 'transfer') continue;
+      if (tx.type === 'transfer') continue;
 
       const key = tx.category_id ?? tx.category_name ?? 'Outros';
       const entry = map.get(key) ?? {
         name: tx.category_name ?? 'Outros',
         color: tx.category_color ?? colors.primary,
         icon: tx.category_icon ?? 'tag',
+        type: tx.type, // 'income' or 'expense'
         amount: 0,
       };
       entry.amount += Math.abs(tx.amount_cents);
       map.set(key, entry);
     }
-    const total = Array.from(map.values()).reduce((s, c) => s + c.amount, 0);
+    const expenseTotal = Array.from(map.values()).filter(c => c.type === 'expense').reduce((s, c) => s + c.amount, 0);
+    const incomeTotal = Array.from(map.values()).filter(c => c.type === 'income').reduce((s, c) => s + c.amount, 0);
+
     return Array.from(map.entries())
-      .map(([id, val]) => ({
-        id,
-        ...val,
-        percentage: total === 0 ? 0 : (val.amount / total) * 100,
-      }))
+      .map(([id, val]) => {
+        const catTotal = val.type === 'expense' ? expenseTotal : incomeTotal;
+        return {
+          id,
+          ...val,
+          percentage: catTotal === 0 ? 0 : (val.amount / catTotal) * 100,
+        };
+      })
       .sort((a, b) => b.amount - a.amount);
-  }, [currentMonthTransactions, filterType]);
+  }, [currentMonthTransactions]);
 
-  // Previsto x Realizado totals
-  const totalPlanned = useMemo(() => {
-    return Object.values(budgets).reduce((sum, val) => sum + val, 0);
-  }, [budgets]);
+  const expenseCategories = useMemo(() => categoryAnalysis.filter((c) => c.type === 'expense'), [categoryAnalysis]);
+  const incomeCategories = useMemo(() => categoryAnalysis.filter((c) => c.type === 'income'), [categoryAnalysis]);
 
-  const totalSpent = useMemo(() => {
-    return categoryAnalysis.reduce((sum, cat) => sum + cat.amount, 0);
-  }, [categoryAnalysis]);
+  // Previsto x Realizado for Expenses
+  const totalExpensePlanned = useMemo(() => {
+    return expenseCategories.reduce((sum, cat) => sum + (budgets[cat.id] ?? 0), 0);
+  }, [expenseCategories, budgets]);
+
+  const totalExpenseSpent = useMemo(() => {
+    return expenseCategories.reduce((sum, cat) => sum + cat.amount, 0);
+  }, [expenseCategories]);
+
+  // Previsto x Realizado for Incomes
+  const totalIncomePlanned = useMemo(() => {
+    return incomeCategories.reduce((sum, cat) => sum + (budgets[cat.id] ?? 0), 0);
+  }, [incomeCategories, budgets]);
+
+  const totalIncomeReceived = useMemo(() => {
+    return incomeCategories.reduce((sum, cat) => sum + cat.amount, 0);
+  }, [incomeCategories]);
 
   const openBudgetModal = (catId: string, catName: string, currentBudget: number) => {
     setSelectedCatForBudget({ id: catId, name: catName });
@@ -182,7 +197,7 @@ export default function PlanningScreen() {
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.title}>Planejamento & Análise</Text>
-        <Text style={styles.subtitle}>Gerencie orçamentos por categoria, alertas e reservas financeiras</Text>
+        <Text style={styles.subtitle}>Gerencie metas de despesas e receitas, alertas e reservas financeiras</Text>
 
         {/* Month Navigation */}
         <View style={styles.monthNavigation}>
@@ -197,18 +212,18 @@ export default function PlanningScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* Previsto x Realizado Summary Card */}
-        <Text style={styles.sectionTitle}>Previsto x Realizado (Orçamento Geral)</Text>
+        {/* Previsto x Realizado - Despesas */}
+        <Text style={styles.sectionTitle}>Previsto x Realizado (Metas de Despesas)</Text>
         <Card style={styles.analysisCard}>
           <View style={styles.analysisRow}>
             <View style={styles.analysisItem}>
               <Text style={styles.analysisLabel}>Total Planejado</Text>
-              <Text style={[styles.analysisValue, { color: colors.primary }]}>{formatBRL(totalPlanned)}</Text>
+              <Text style={[styles.analysisValue, { color: colors.primary }]}>{formatBRL(totalExpensePlanned)}</Text>
             </View>
             <View style={styles.analysisDivider} />
             <View style={styles.analysisItem}>
               <Text style={styles.analysisLabel}>Total Gasto</Text>
-              <Text style={[styles.analysisValue, { color: colors.expense }]}>{formatBRL(totalSpent)}</Text>
+              <Text style={[styles.analysisValue, { color: colors.expense }]}>{formatBRL(totalExpenseSpent)}</Text>
             </View>
           </View>
           <View style={styles.progressBarBg}>
@@ -216,14 +231,44 @@ export default function PlanningScreen() {
               style={[
                 styles.progressBarFill,
                 {
-                  width: `${totalPlanned > 0 ? Math.min(100, (totalSpent / totalPlanned) * 100) : 0}%`,
-                  backgroundColor: totalSpent > totalPlanned ? colors.expense : colors.primary,
+                  width: `${totalExpensePlanned > 0 ? Math.min(100, (totalExpenseSpent / totalExpensePlanned) * 100) : 0}%`,
+                  backgroundColor: totalExpenseSpent > totalExpensePlanned ? colors.expense : colors.primary,
                 },
               ]}
             />
           </View>
           <Text style={styles.catPercent}>
-            {totalPlanned > 0 ? `${((totalSpent / totalPlanned) * 100).toFixed(1)}% do orçamento total utilizado` : 'Nenhum orçamento total definido'}
+            {totalExpensePlanned > 0 ? `${((totalExpenseSpent / totalExpensePlanned) * 100).toFixed(1)}% do orçamento de despesas utilizado` : 'Nenhum orçamento de despesa definido'}
+          </Text>
+        </Card>
+
+        {/* Previsto x Realizado - Receitas */}
+        <Text style={styles.sectionTitle}>Previsto x Realizado (Metas de Receitas)</Text>
+        <Card style={styles.analysisCard}>
+          <View style={styles.analysisRow}>
+            <View style={styles.analysisItem}>
+              <Text style={styles.analysisLabel}>Total Meta Receitas</Text>
+              <Text style={[styles.analysisValue, { color: colors.primary }]}>{formatBRL(totalIncomePlanned)}</Text>
+            </View>
+            <View style={styles.analysisDivider} />
+            <View style={styles.analysisItem}>
+              <Text style={styles.analysisLabel}>Total Recebido</Text>
+              <Text style={[styles.analysisValue, { color: colors.income }]}>{formatBRL(totalIncomeReceived)}</Text>
+            </View>
+          </View>
+          <View style={styles.progressBarBg}>
+            <View
+              style={[
+                styles.progressBarFill,
+                {
+                  width: `${totalIncomePlanned > 0 ? Math.min(100, (totalIncomeReceived / totalIncomePlanned) * 100) : 0}%`,
+                  backgroundColor: colors.income,
+                },
+              ]}
+            />
+          </View>
+          <Text style={styles.catPercent}>
+            {totalIncomePlanned > 0 ? `${((totalIncomeReceived / totalIncomePlanned) * 100).toFixed(1)}% da meta de receitas alcançada` : 'Nenhuma meta de receita definida'}
           </Text>
         </Card>
 
@@ -280,30 +325,14 @@ export default function PlanningScreen() {
           </View>
         </Card>
 
-        {/* Category Budgets & Alerts */}
-        <View style={styles.filterSectionHeader}>
-          <Text style={styles.sectionTitle}>Orçamento & Alertas por Categoria (Toque para ver transações)</Text>
-          <View style={styles.filterTabs}>
-            {(['ALL', 'INCOME', 'EXPENSE'] as const).map((type) => (
-              <TouchableOpacity
-                key={type}
-                style={[styles.filterTab, filterType === type && styles.filterTabActive]}
-                onPress={() => setFilterType(type)}
-              >
-                <Text style={[styles.filterTabText, filterType === type && styles.filterTabTextActive]}>
-                  {type === 'ALL' ? 'Todos' : type === 'INCOME' ? 'Receitas' : 'Despesas'}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
-
-        {categoryAnalysis.length === 0 ? (
+        {/* Expense Categories & Budgets */}
+        <Text style={styles.sectionTitle}>🎯 Metas de Despesas (Orçamento & Alertas)</Text>
+        {expenseCategories.length === 0 ? (
           <Card style={styles.emptyCard}>
-            <Text style={styles.emptyText}>Nenhum registro para este filtro neste mês.</Text>
+            <Text style={styles.emptyText}>Nenhuma despesa registrada neste mês.</Text>
           </Card>
         ) : (
-          categoryAnalysis.map((cat) => {
+          expenseCategories.map((cat) => {
             const planned = budgets[cat.id] ?? 0;
             const spent = cat.amount;
             const ratio = planned > 0 ? (spent / planned) * 100 : 0;
@@ -372,6 +401,69 @@ export default function PlanningScreen() {
                   </View>
                   <Text style={styles.catPercent}>
                     {planned > 0 ? `${ratio.toFixed(1)}% do orçamento` : `${cat.percentage.toFixed(1)}% do total`}
+                  </Text>
+                </Card>
+              </TouchableOpacity>
+            );
+          })
+        )}
+
+        {/* Income Categories & Goals */}
+        <Text style={styles.sectionTitle}>🎯 Metas de Receitas</Text>
+        {incomeCategories.length === 0 ? (
+          <Card style={styles.emptyCard}>
+            <Text style={styles.emptyText}>Nenhuma receita registrada neste mês.</Text>
+          </Card>
+        ) : (
+          incomeCategories.map((cat) => {
+            const planned = budgets[cat.id] ?? 0;
+            const received = cat.amount;
+            const ratio = planned > 0 ? (received / planned) * 100 : 0;
+
+            return (
+              <TouchableOpacity
+                key={cat.id}
+                activeOpacity={0.8}
+                onPress={() => {
+                  setSelectedCatForTx({ id: cat.id, name: cat.name });
+                  setCatModalYear(currentYear);
+                  setCatModalMonth(currentMonth);
+                }}
+              >
+                <Card style={styles.categoryAnalysisCard}>
+                  <View style={styles.catHeader}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                      <View style={[styles.catBadge, { backgroundColor: cat.color }]}>
+                        <FontAwesome name={cat.icon as any} size={14} color={colors.white} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.catName} numberOfLines={1}>{cat.name}</Text>
+                        <Text style={styles.catBudgetInfo}>
+                          Meta: {planned > 0 ? formatBRL(planned) : 'Não definida'}
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                      <Text style={[styles.catAmount, { color: colors.income }]}>{formatBRL(received)}</Text>
+                      <TouchableOpacity onPress={(e) => { e.stopPropagation(); openBudgetModal(cat.id, cat.name, planned); }}>
+                        <Text style={styles.editBudgetLink}>{planned > 0 ? 'Editar Meta' : 'Adicionar Meta'}</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+
+                  <View style={styles.progressBarBg}>
+                    <View
+                      style={[
+                        styles.progressBarFill,
+                        {
+                          width: `${Math.min(100, ratio > 0 ? ratio : cat.percentage)}%`,
+                          backgroundColor: colors.income,
+                        },
+                      ]}
+                    />
+                  </View>
+                  <Text style={styles.catPercent}>
+                    {planned > 0 ? `${ratio.toFixed(1)}% da meta alcançada` : `${cat.percentage.toFixed(1)}% do total`}
                   </Text>
                 </Card>
               </TouchableOpacity>
@@ -465,7 +557,7 @@ export default function PlanningScreen() {
         >
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Definir Orçamento: {selectedCatForBudget?.name}</Text>
+              <Text style={styles.modalTitle}>Definir Meta: {selectedCatForBudget?.name}</Text>
               <TouchableOpacity onPress={() => setIsBudgetModalVisible(false)}>
                 <FontAwesome name="times" size={20} color={colors.textMuted} />
               </TouchableOpacity>
@@ -581,11 +673,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: colors.textMuted,
   },
-  accountType: {
-    fontSize: 12,
-    color: colors.textMuted,
-    marginTop: 2,
-  },
   analysisCard: {
     padding: spacing.md,
     marginBottom: spacing.lg,
@@ -645,36 +732,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: colors.textMuted,
     marginTop: 2,
-  },
-  filterSectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: spacing.sm,
-  },
-  filterTabs: {
-    flexDirection: 'row',
-    backgroundColor: colors.surfaceElevated,
-    borderRadius: 6,
-    padding: 2,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  filterTab: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 4,
-  },
-  filterTabActive: {
-    backgroundColor: colors.primary,
-  },
-  filterTabText: {
-    fontSize: 11,
-    color: colors.textMuted,
-  },
-  filterTabTextActive: {
-    color: colors.white,
-    fontWeight: '600',
   },
   categoryAnalysisCard: {
     padding: 12,
@@ -883,5 +940,10 @@ const styles = StyleSheet.create({
     color: colors.white,
     fontWeight: '700',
     fontSize: 14,
+  },
+  accountType: {
+    fontSize: 12,
+    color: colors.textMuted,
+    marginTop: 2,
   },
 });
