@@ -1,6 +1,6 @@
 // app/(tabs)/index.tsx
 import React, { useState, useEffect } from 'react';
-import { View, Text, ActivityIndicator, StyleSheet, ScrollView, TouchableOpacity, Platform, Modal, TextInput, KeyboardAvoidingView } from 'react-native';
+import { View, Text, ActivityIndicator, StyleSheet, ScrollView, TouchableOpacity, Platform, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -9,8 +9,7 @@ import api from '../../src/api/client';
 import { colors, spacing, typography, radii } from '../../src/constants/theme';
 import { useQuery } from '@tanstack/react-query';
 import { getDashboard as getFirestoreDashboard } from '../../src/firebase/firestore';
-import { useTransactions } from '../../src/hooks/useTransactions';
-import { centsToMoneyInput, formatMoneyInput } from '../../src/utils/money';
+import { useTransactions, type Transaction } from '../../src/hooks/useTransactions';
 
 type DashboardResponse = {
   total_balance_cents: number;
@@ -53,11 +52,13 @@ export default function DashboardScreen(): React.JSX.Element {
   const [currentYear, setCurrentYear] = useState(now.getFullYear());
   const [currentMonth, setCurrentMonth] = useState(now.getMonth()); // 0-indexed
 
-  // Category budgets state
+  // Category budgets state (read-only on dashboard)
   const [budgets, setBudgets] = useState<Record<string, number>>({});
-  const [isBudgetModalVisible, setIsBudgetModalVisible] = useState(false);
-  const [selectedCatForBudget, setSelectedCatForBudget] = useState<{ id: string; name: string } | null>(null);
-  const [budgetInput, setBudgetInput] = useState('');
+
+  // Category transaction drill-down modal state
+  const [selectedCatForTx, setSelectedCatForTx] = useState<{ id: string; name: string } | null>(null);
+  const [catModalYear, setCatModalYear] = useState(currentYear);
+  const [catModalMonth, setCatModalMonth] = useState(currentMonth);
 
   const { data: allTransactions } = useTransactions();
   const availableMonthKeys = React.useMemo(
@@ -191,40 +192,6 @@ export default function DashboardScreen(): React.JSX.Element {
     return 'tag';
   };
 
-  const openBudgetModal = (catId: string, catName: string, currentBudget: number) => {
-    setSelectedCatForBudget({ id: catId, name: catName });
-    setBudgetInput(currentBudget ? centsToMoneyInput(currentBudget) : '');
-    setIsBudgetModalVisible(true);
-  };
-
-  const handleSaveBudget = async () => {
-    if (!selectedCatForBudget) return;
-    try {
-      const clean = budgetInput.replace(/\./g, '').replace(',', '.');
-      const val = parseFloat(clean);
-      const cents = isNaN(val) ? 0 : Math.round(val * 100);
-      const updated = { ...budgets, [selectedCatForBudget.id]: cents };
-      setBudgets(updated);
-      await AsyncStorage.setItem('finpilot_category_budgets', JSON.stringify(updated));
-      setIsBudgetModalVisible(false);
-      setSelectedCatForBudget(null);
-      setBudgetInput('');
-    } catch {}
-  };
-
-  const handleDeleteBudget = async () => {
-    if (!selectedCatForBudget) return;
-    try {
-      const updated = { ...budgets };
-      delete updated[selectedCatForBudget.id];
-      setBudgets(updated);
-      await AsyncStorage.setItem('finpilot_category_budgets', JSON.stringify(updated));
-      setIsBudgetModalVisible(false);
-      setSelectedCatForBudget(null);
-      setBudgetInput('');
-    } catch {}
-  };
-
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
@@ -276,8 +243,8 @@ export default function DashboardScreen(): React.JSX.Element {
           </View>
         </View>
 
-        {/* Orçamento e Alertas por Categoria */}
-        <Text style={styles.sectionTitle}>Orçamento & Alertas por Categoria</Text>
+        {/* Despesas por Categoria (com Orçamento e Alertas) */}
+        <Text style={styles.sectionTitle}>Despesas por Categoria (Toque para ver transações)</Text>
         {data.spending_by_category.length === 0 ? (
           <Text style={styles.emptyText}>Nenhuma despesa neste mês.</Text>
         ) : (
@@ -301,49 +268,54 @@ export default function DashboardScreen(): React.JSX.Element {
             }
 
             return (
-              <View key={catId} style={styles.categoryAnalysisCard}>
-                <View style={styles.catHeader}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                    <View style={[styles.catBadge, { backgroundColor: cat.color }]}>
-                      <FontAwesome name={getIconForCategory(cat.icon) as any} size={14} color={colors.white} />
+              <TouchableOpacity
+                key={catId}
+                activeOpacity={0.8}
+                onPress={() => {
+                  setSelectedCatForTx({ id: catId, name: cat.category_name });
+                  setCatModalYear(currentYear);
+                  setCatModalMonth(currentMonth);
+                }}
+              >
+                <View style={styles.categoryAnalysisCard}>
+                  <View style={styles.catHeader}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                      <View style={[styles.catBadge, { backgroundColor: cat.color }]}>
+                        <FontAwesome name={getIconForCategory(cat.icon) as any} size={14} color={colors.white} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.catName} numberOfLines={1}>{cat.category_name}</Text>
+                        <Text style={styles.catBudgetInfo}>
+                          Planejado: {planned > 0 ? formatBRL(planned) : 'Não definido'}
+                        </Text>
+                      </View>
                     </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.catName} numberOfLines={1}>{cat.category_name}</Text>
-                      <Text style={styles.catBudgetInfo}>
-                        Planejado: {planned > 0 ? formatBRL(planned) : 'Não definido'}
-                      </Text>
-                    </View>
-                  </View>
-                  <View style={{ alignItems: 'flex-end', gap: 4 }}>
                     <Text style={styles.catAmount}>{formatBRL(spent)}</Text>
-                    <TouchableOpacity onPress={() => openBudgetModal(catId, cat.category_name, planned)}>
-                      <Text style={styles.editBudgetLink}>{planned > 0 ? 'Editar Meta' : 'Adicionar Meta'}</Text>
-                    </TouchableOpacity>
                   </View>
-                </View>
 
-                {alertBadge && (
-                  <View style={[styles.alertBadgeBox, { backgroundColor: alertBadge.color + '20', borderColor: alertBadge.color }]}>
-                    <FontAwesome name="exclamation-triangle" size={12} color={alertBadge.color} />
-                    <Text style={[styles.alertBadgeText, { color: alertBadge.color }]}>{alertBadge.text}</Text>
+                  {alertBadge && (
+                    <View style={[styles.alertBadgeBox, { backgroundColor: alertBadge.color + '20', borderColor: alertBadge.color }]}>
+                      <FontAwesome name="exclamation-triangle" size={12} color={alertBadge.color} />
+                      <Text style={[styles.alertBadgeText, { color: alertBadge.color }]}>{alertBadge.text}</Text>
+                    </View>
+                  )}
+
+                  <View style={styles.progressBarBg}>
+                    <View
+                      style={[
+                        styles.progressBarFill,
+                        {
+                          width: `${Math.min(100, ratio > 0 ? ratio : cat.percentage)}%`,
+                          backgroundColor: ratio >= 100 ? colors.expense : cat.color,
+                        },
+                      ]}
+                    />
                   </View>
-                )}
-
-                <View style={styles.progressBarBg}>
-                  <View
-                    style={[
-                      styles.progressBarFill,
-                      {
-                        width: `${Math.min(100, ratio > 0 ? ratio : cat.percentage)}%`,
-                        backgroundColor: ratio >= 100 ? colors.expense : cat.color,
-                      },
-                    ]}
-                  />
+                  <Text style={styles.catPercent}>
+                    {planned > 0 ? `${ratio.toFixed(1)}% do orçamento` : `${cat.percentage.toFixed(1)}% do total`}
+                  </Text>
                 </View>
-                <Text style={styles.catPercent}>
-                  {planned > 0 ? `${ratio.toFixed(1)}% do orçamento` : `${cat.percentage.toFixed(1)}% do total`}
-                </Text>
-              </View>
+              </TouchableOpacity>
             );
           })
         )}
@@ -367,47 +339,81 @@ export default function DashboardScreen(): React.JSX.Element {
         )}
       </ScrollView>
 
-      {/* Modal: Definir / Editar Orçamento */}
-      <Modal visible={isBudgetModalVisible} transparent animationType="slide" onRequestClose={() => setIsBudgetModalVisible(false)}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.modalOverlay}
-        >
-          <View style={styles.modalContent}>
+      {/* Modal: Transações da Categoria */}
+      <Modal visible={Boolean(selectedCatForTx)} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { maxHeight: '90%' }]}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Definir Orçamento: {selectedCatForBudget?.name}</Text>
-              <TouchableOpacity onPress={() => setIsBudgetModalVisible(false)}>
+              <View>
+                <Text style={styles.modalTitle}>{selectedCatForTx?.name}</Text>
+                <Text style={styles.accountType}>Transações da Categoria</Text>
+              </View>
+              <TouchableOpacity onPress={() => setSelectedCatForTx(null)}>
                 <FontAwesome name="times" size={20} color={colors.textMuted} />
               </TouchableOpacity>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              <Text style={styles.inputLabel}>Valor Planejado (R$) *</Text>
-              <TextInput
-                style={styles.modalInput}
-                placeholder="0,00"
-                placeholderTextColor={colors.textMuted}
-                keyboardType="numeric"
-                value={budgetInput}
-                onChangeText={(val) => setBudgetInput(formatMoneyInput(val))}
-              />
+            {/* Month Navigation */}
+            <View style={styles.modalMonthNav}>
+              <TouchableOpacity
+                onPress={() => {
+                  if (catModalMonth === 0) {
+                    setCatModalMonth(11);
+                    setCatModalYear((prev) => prev - 1);
+                  } else {
+                    setCatModalMonth((prev) => prev - 1);
+                  }
+                }}
+              >
+                <FontAwesome name="chevron-left" size={14} color={colors.textPrimary} />
+              </TouchableOpacity>
+              <Text style={styles.modalMonthText}>
+                {['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'][catModalMonth]} {catModalYear}
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  if (catModalMonth === 11) {
+                    setCatModalMonth(0);
+                    setCatModalYear((prev) => prev + 1);
+                  } else {
+                    setCatModalMonth((prev) => prev + 1);
+                  }
+                }}
+              >
+                <FontAwesome name="chevron-right" size={14} color={colors.textPrimary} />
+              </TouchableOpacity>
+            </View>
 
-              <View style={styles.modalButtonsRow}>
-                {selectedCatForBudget && budgets[selectedCatForBudget.id] > 0 && (
-                  <TouchableOpacity style={styles.deleteButton} onPress={handleDeleteBudget}>
-                    <Text style={styles.deleteButtonText}>Excluir</Text>
-                  </TouchableOpacity>
-                )}
-                <TouchableOpacity style={styles.cancelButton} onPress={() => setIsBudgetModalVisible(false)}>
-                  <Text style={styles.cancelButtonText}>Cancelar</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.saveButton} onPress={handleSaveBudget}>
-                  <Text style={styles.saveButtonText}>Salvar</Text>
-                </TouchableOpacity>
-              </View>
+            <ScrollView showsVerticalScrollIndicator={false} style={{ marginTop: 6 }}>
+              {(() => {
+                const startDate = new Date(catModalYear, catModalMonth, 1).toISOString().split('T')[0];
+                const endDate = new Date(catModalYear, catModalMonth + 1, 0).toISOString().split('T')[0];
+                const txs = (allTransactions ?? []).filter((tx: Transaction) => {
+                  if (!selectedCatForTx) return false;
+                  const matchesCat = tx.category_id === selectedCatForTx.id || tx.category_name === selectedCatForTx.name;
+                  const inDate = tx.transaction_date >= startDate && tx.transaction_date <= endDate;
+                  return matchesCat && inDate;
+                });
+
+                if (txs.length === 0) {
+                  return <Text style={styles.emptyTextModal}>Nenhum lançamento nesta categoria para este mês.</Text>;
+                }
+
+                return txs.map((tx: Transaction) => (
+                  <View key={tx.id} style={styles.modalTxRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.modalTxDesc}>{tx.description}</Text>
+                      <Text style={styles.modalTxDate}>{tx.transaction_date.split('-').reverse().join('/')}</Text>
+                    </View>
+                    <Text style={[styles.modalTxAmount, { color: tx.type === 'income' ? colors.income : colors.expense }]}>
+                      {tx.type === 'income' ? '+' : '-'}{formatBRL(Math.abs(tx.amount_cents))}
+                    </Text>
+                  </View>
+                ));
+              })()}
             </ScrollView>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
     </SafeAreaView>
   );
@@ -552,11 +558,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.textPrimary,
   },
-  editBudgetLink: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.primary,
-  },
   alertBadgeBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -611,6 +612,49 @@ const styles = StyleSheet.create({
     ...typography.body,
     fontWeight: '600',
   },
+  // Modal Month Nav for Category Txs
+  modalMonthNav: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: colors.surfaceElevated,
+    borderRadius: 8,
+    padding: 10,
+    marginBottom: 12,
+  },
+  modalMonthText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.textPrimary,
+  },
+  emptyTextModal: {
+    textAlign: 'center',
+    color: colors.textMuted,
+    fontStyle: 'italic',
+    paddingVertical: 20,
+  },
+  modalTxRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  modalTxDesc: {
+    fontSize: 14,
+    color: colors.textPrimary,
+    fontWeight: '500',
+  },
+  modalTxDate: {
+    fontSize: 11,
+    color: colors.textMuted,
+    marginTop: 2,
+  },
+  modalTxAmount: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
   // Modal
   modalOverlay: {
     flex: 1,
@@ -635,67 +679,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.textPrimary,
   },
-  inputLabel: {
+  accountType: {
     fontSize: 12,
-    fontWeight: '600',
-    color: colors.textSecondary,
-    marginBottom: 6,
-    marginTop: 10,
-  },
-  modalInput: {
-    backgroundColor: colors.surfaceElevated,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: colors.border,
-    color: colors.textPrimary,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-  },
-  modalButtonsRow: {
-    flexDirection: 'row',
-    gap: 12,
-    marginTop: 20,
-    marginBottom: 10,
-  },
-  deleteButton: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 8,
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.expense,
-  },
-  deleteButtonText: {
-    color: colors.expense,
-    fontWeight: '600',
-    fontSize: 14,
-  },
-  cancelButton: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 8,
-    backgroundColor: colors.surfaceElevated,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  cancelButtonText: {
     color: colors.textMuted,
-    fontWeight: '600',
-    fontSize: 14,
-  },
-  saveButton: {
-    flex: 2,
-    paddingVertical: 12,
-    borderRadius: 8,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-  },
-  saveButtonText: {
-    color: colors.white,
-    fontWeight: '700',
-    fontSize: 14,
+    marginTop: 2,
   },
 });

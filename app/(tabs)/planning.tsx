@@ -6,7 +6,7 @@ import { FontAwesome } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { colors, spacing, typography, radii } from '../../src/constants/theme';
 import { Card } from '../../src/components/ui/Card';
-import { useTransactions } from '../../src/hooks/useTransactions';
+import { useTransactions, type Transaction } from '../../src/hooks/useTransactions';
 import { useAccounts, type FinancialAccount } from '../../src/hooks/useAccounts';
 import { centsToMoneyInput, moneyInputToCents, formatMoneyInput } from '../../src/utils/money';
 
@@ -21,6 +21,11 @@ export default function PlanningScreen() {
   const [isBudgetModalVisible, setIsBudgetModalVisible] = useState(false);
   const [selectedCatForBudget, setSelectedCatForBudget] = useState<{ id: string; name: string } | null>(null);
   const [budgetInput, setBudgetInput] = useState('');
+
+  // Category transaction drill-down modal state
+  const [selectedCatForTx, setSelectedCatForTx] = useState<{ id: string; name: string } | null>(null);
+  const [catModalYear, setCatModalYear] = useState(currentYear);
+  const [catModalMonth, setCatModalMonth] = useState(currentMonth);
 
   const { data: allTransactions } = useTransactions();
   const { data: accounts } = useAccounts();
@@ -130,6 +135,15 @@ export default function PlanningScreen() {
       .sort((a, b) => b.amount - a.amount);
   }, [currentMonthTransactions, filterType]);
 
+  // Previsto x Realizado totals
+  const totalPlanned = useMemo(() => {
+    return Object.values(budgets).reduce((sum, val) => sum + val, 0);
+  }, [budgets]);
+
+  const totalSpent = useMemo(() => {
+    return categoryAnalysis.reduce((sum, cat) => sum + cat.amount, 0);
+  }, [categoryAnalysis]);
+
   const openBudgetModal = (catId: string, catName: string, currentBudget: number) => {
     setSelectedCatForBudget({ id: catId, name: catName });
     setBudgetInput(currentBudget ? centsToMoneyInput(currentBudget) : '');
@@ -182,6 +196,36 @@ export default function PlanningScreen() {
             <FontAwesome name="chevron-right" size={16} color={colors.textPrimary} />
           </TouchableOpacity>
         </View>
+
+        {/* Previsto x Realizado Summary Card */}
+        <Text style={styles.sectionTitle}>Previsto x Realizado (Orçamento Geral)</Text>
+        <Card style={styles.analysisCard}>
+          <View style={styles.analysisRow}>
+            <View style={styles.analysisItem}>
+              <Text style={styles.analysisLabel}>Total Planejado</Text>
+              <Text style={[styles.analysisValue, { color: colors.primary }]}>{formatBRL(totalPlanned)}</Text>
+            </View>
+            <View style={styles.analysisDivider} />
+            <View style={styles.analysisItem}>
+              <Text style={styles.analysisLabel}>Total Gasto</Text>
+              <Text style={[styles.analysisValue, { color: colors.expense }]}>{formatBRL(totalSpent)}</Text>
+            </View>
+          </View>
+          <View style={styles.progressBarBg}>
+            <View
+              style={[
+                styles.progressBarFill,
+                {
+                  width: `${totalPlanned > 0 ? Math.min(100, (totalSpent / totalPlanned) * 100) : 0}%`,
+                  backgroundColor: totalSpent > totalPlanned ? colors.expense : colors.primary,
+                },
+              ]}
+            />
+          </View>
+          <Text style={styles.catPercent}>
+            {totalPlanned > 0 ? `${((totalSpent / totalPlanned) * 100).toFixed(1)}% do orçamento total utilizado` : 'Nenhum orçamento total definido'}
+          </Text>
+        </Card>
 
         {/* Accounts as Financial Reserves / Cofrinhos */}
         <Text style={styles.sectionTitle}>Reservas e Contas (Cofrinhos)</Text>
@@ -238,7 +282,7 @@ export default function PlanningScreen() {
 
         {/* Category Budgets & Alerts */}
         <View style={styles.filterSectionHeader}>
-          <Text style={styles.sectionTitle}>Orçamento & Alertas por Categoria</Text>
+          <Text style={styles.sectionTitle}>Orçamento & Alertas por Categoria (Toque para ver transações)</Text>
           <View style={styles.filterTabs}>
             {(['ALL', 'INCOME', 'EXPENSE'] as const).map((type) => (
               <TouchableOpacity
@@ -278,53 +322,140 @@ export default function PlanningScreen() {
             }
 
             return (
-              <Card key={cat.id} style={styles.categoryAnalysisCard}>
-                <View style={styles.catHeader}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                    <View style={[styles.catBadge, { backgroundColor: cat.color }]}>
-                      <FontAwesome name={cat.icon as any} size={14} color={colors.white} />
+              <TouchableOpacity
+                key={cat.id}
+                activeOpacity={0.8}
+                onPress={() => {
+                  setSelectedCatForTx({ id: cat.id, name: cat.name });
+                  setCatModalYear(currentYear);
+                  setCatModalMonth(currentMonth);
+                }}
+              >
+                <Card style={styles.categoryAnalysisCard}>
+                  <View style={styles.catHeader}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                      <View style={[styles.catBadge, { backgroundColor: cat.color }]}>
+                        <FontAwesome name={cat.icon as any} size={14} color={colors.white} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.catName} numberOfLines={1}>{cat.name}</Text>
+                        <Text style={styles.catBudgetInfo}>
+                          Planejado: {planned > 0 ? formatBRL(planned) : 'Não definido'}
+                        </Text>
+                      </View>
                     </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.catName} numberOfLines={1}>{cat.name}</Text>
-                      <Text style={styles.catBudgetInfo}>
-                        Planejado: {planned > 0 ? formatBRL(planned) : 'Não definido'}
-                      </Text>
+                    <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                      <Text style={styles.catAmount}>{formatBRL(spent)}</Text>
+                      <TouchableOpacity onPress={(e) => { e.stopPropagation(); openBudgetModal(cat.id, cat.name, planned); }}>
+                        <Text style={styles.editBudgetLink}>{planned > 0 ? 'Editar Meta' : 'Adicionar Meta'}</Text>
+                      </TouchableOpacity>
                     </View>
                   </View>
-                  <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                    <Text style={styles.catAmount}>{formatBRL(spent)}</Text>
-                    <TouchableOpacity onPress={() => openBudgetModal(cat.id, cat.name, planned)}>
-                      <Text style={styles.editBudgetLink}>{planned > 0 ? 'Editar Meta' : 'Adicionar Meta'}</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
 
-                {alertBadge && (
-                  <View style={[styles.alertBadgeBox, { backgroundColor: alertBadge.color + '20', borderColor: alertBadge.color }]}>
-                    <FontAwesome name="exclamation-triangle" size={12} color={alertBadge.color} />
-                    <Text style={[styles.alertBadgeText, { color: alertBadge.color }]}>{alertBadge.text}</Text>
-                  </View>
-                )}
+                  {alertBadge && (
+                    <View style={[styles.alertBadgeBox, { backgroundColor: alertBadge.color + '20', borderColor: alertBadge.color }]}>
+                      <FontAwesome name="exclamation-triangle" size={12} color={alertBadge.color} />
+                      <Text style={[styles.alertBadgeText, { color: alertBadge.color }]}>{alertBadge.text}</Text>
+                    </View>
+                  )}
 
-                <View style={styles.progressBarBg}>
-                  <View
-                    style={[
-                      styles.progressBarFill,
-                      {
-                        width: `${Math.min(100, ratio > 0 ? ratio : cat.percentage)}%`,
-                        backgroundColor: ratio >= 100 ? colors.expense : cat.color,
-                      },
-                    ]}
-                  />
-                </View>
-                <Text style={styles.catPercent}>
-                  {planned > 0 ? `${ratio.toFixed(1)}% do orçamento` : `${cat.percentage.toFixed(1)}% do total`}
-                </Text>
-              </Card>
+                  <View style={styles.progressBarBg}>
+                    <View
+                      style={[
+                        styles.progressBarFill,
+                        {
+                          width: `${Math.min(100, ratio > 0 ? ratio : cat.percentage)}%`,
+                          backgroundColor: ratio >= 100 ? colors.expense : cat.color,
+                        },
+                      ]}
+                    />
+                  </View>
+                  <Text style={styles.catPercent}>
+                    {planned > 0 ? `${ratio.toFixed(1)}% do orçamento` : `${cat.percentage.toFixed(1)}% do total`}
+                  </Text>
+                </Card>
+              </TouchableOpacity>
             );
           })
         )}
       </ScrollView>
+
+      {/* Modal: Transações da Categoria */}
+      <Modal visible={Boolean(selectedCatForTx)} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { maxHeight: '90%' }]}>
+            <View style={styles.modalHeader}>
+              <View>
+                <Text style={styles.modalTitle}>{selectedCatForTx?.name}</Text>
+                <Text style={styles.accountType}>Transações da Categoria</Text>
+              </View>
+              <TouchableOpacity onPress={() => setSelectedCatForTx(null)}>
+                <FontAwesome name="times" size={20} color={colors.textMuted} />
+              </TouchableOpacity>
+            </View>
+
+            {/* Month Navigation */}
+            <View style={styles.modalMonthNav}>
+              <TouchableOpacity
+                onPress={() => {
+                  if (catModalMonth === 0) {
+                    setCatModalMonth(11);
+                    setCatModalYear((prev) => prev - 1);
+                  } else {
+                    setCatModalMonth((prev) => prev - 1);
+                  }
+                }}
+              >
+                <FontAwesome name="chevron-left" size={14} color={colors.textPrimary} />
+              </TouchableOpacity>
+              <Text style={styles.modalMonthText}>
+                {['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'][catModalMonth]} {catModalYear}
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  if (catModalMonth === 11) {
+                    setCatModalMonth(0);
+                    setCatModalYear((prev) => prev + 1);
+                  } else {
+                    setCatModalMonth((prev) => prev + 1);
+                  }
+                }}
+              >
+                <FontAwesome name="chevron-right" size={14} color={colors.textPrimary} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} style={{ marginTop: 6 }}>
+              {(() => {
+                const startDate = new Date(catModalYear, catModalMonth, 1).toISOString().split('T')[0];
+                const endDate = new Date(catModalYear, catModalMonth + 1, 0).toISOString().split('T')[0];
+                const txs = (allTransactions ?? []).filter((tx: Transaction) => {
+                  if (!selectedCatForTx) return false;
+                  const matchesCat = tx.category_id === selectedCatForTx.id || tx.category_name === selectedCatForTx.name;
+                  const inDate = tx.transaction_date >= startDate && tx.transaction_date <= endDate;
+                  return matchesCat && inDate;
+                });
+
+                if (txs.length === 0) {
+                  return <Text style={styles.emptyTextModal}>Nenhum lançamento nesta categoria para este mês.</Text>;
+                }
+
+                return txs.map((tx: Transaction) => (
+                  <View key={tx.id} style={styles.modalTxRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.modalTxDesc}>{tx.description}</Text>
+                      <Text style={styles.modalTxDate}>{tx.transaction_date.split('-').reverse().join('/')}</Text>
+                    </View>
+                    <Text style={[styles.modalTxAmount, { color: tx.type === 'income' ? colors.income : colors.expense }]}>
+                      {tx.type === 'income' ? '+' : '-'}{formatBRL(Math.abs(tx.amount_cents))}
+                    </Text>
+                  </View>
+                ));
+              })()}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
 
       {/* Modal: Definir / Editar Orçamento */}
       <Modal visible={isBudgetModalVisible} transparent animationType="slide" onRequestClose={() => setIsBudgetModalVisible(false)}>
@@ -449,6 +580,11 @@ const styles = StyleSheet.create({
   reserveType: {
     fontSize: 11,
     color: colors.textMuted,
+  },
+  accountType: {
+    fontSize: 12,
+    color: colors.textMuted,
+    marginTop: 2,
   },
   analysisCard: {
     padding: spacing.md,
@@ -617,6 +753,49 @@ const styles = StyleSheet.create({
   emptyText: {
     color: colors.textMuted,
     fontSize: 13,
+  },
+  // Modal Month Nav for Category Txs
+  modalMonthNav: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: colors.surfaceElevated,
+    borderRadius: 8,
+    padding: 10,
+    marginBottom: 12,
+  },
+  modalMonthText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.textPrimary,
+  },
+  emptyTextModal: {
+    textAlign: 'center',
+    color: colors.textMuted,
+    fontStyle: 'italic',
+    paddingVertical: 20,
+  },
+  modalTxRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  modalTxDesc: {
+    fontSize: 14,
+    color: colors.textPrimary,
+    fontWeight: '500',
+  },
+  modalTxDate: {
+    fontSize: 11,
+    color: colors.textMuted,
+    marginTop: 2,
+  },
+  modalTxAmount: {
+    fontSize: 14,
+    fontWeight: '700',
   },
   // Modal
   modalOverlay: {
