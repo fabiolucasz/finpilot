@@ -1,6 +1,6 @@
 // app/(tabs)/planning.tsx
 import React, { useState, useMemo, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Modal, TextInput, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Modal, TextInput, ActivityIndicator, Platform, KeyboardAvoidingView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -314,8 +314,11 @@ export default function PlanningScreen() {
       </ScrollView>
 
       {/* Modal: Definir Orçamento */}
-      <Modal visible={isBudgetModalVisible} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
+      <Modal visible={isBudgetModalVisible} transparent animationType="slide" onRequestClose={() => setIsBudgetModalVisible(false)}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+        >
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Definir Orçamento: {selectedCatForBudget?.name}</Text>
@@ -324,26 +327,28 @@ export default function PlanningScreen() {
               </TouchableOpacity>
             </View>
 
-            <Text style={styles.inputLabel}>Valor Planejado (R$) *</Text>
-            <TextInput
-              style={styles.modalInput}
-              placeholder="0,00"
-              placeholderTextColor={colors.textMuted}
-              keyboardType="numeric"
-              value={budgetInput}
-              onChangeText={(val) => setBudgetInput(formatMoneyInput(val))}
-            />
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              <Text style={styles.inputLabel}>Valor Planejado (R$) *</Text>
+              <TextInput
+                style={styles.modalInput}
+                placeholder="0,00"
+                placeholderTextColor={colors.textMuted}
+                keyboardType="numeric"
+                value={budgetInput}
+                onChangeText={(val) => setBudgetInput(formatMoneyInput(val))}
+              />
 
-            <View style={styles.modalButtonsRow}>
-              <TouchableOpacity style={styles.cancelButton} onPress={() => setIsBudgetModalVisible(false)}>
-                <Text style={styles.cancelButtonText}>Cancelar</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.saveButton} onPress={handleSaveBudget}>
-                <Text style={styles.saveButtonText}>Salvar Orçamento</Text>
-              </TouchableOpacity>
-            </View>
+              <View style={styles.modalButtonsRow}>
+                <TouchableOpacity style={styles.cancelButton} onPress={() => setIsBudgetModalVisible(false)}>
+                  <Text style={styles.cancelButtonText}>Cancelar</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.saveButton} onPress={handleSaveBudget}>
+                  <Text style={styles.saveButtonText}>Salvar Orçamento</Text>
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
@@ -606,6 +611,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     padding: 20,
+    maxHeight: '80%',
   },
   modalHeader: {
     flexDirection: 'row',
