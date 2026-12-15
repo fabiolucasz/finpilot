@@ -105,20 +105,20 @@ const transactionFromDoc = (snapshot: any, accountNames: Map<string, string>, ca
 };
 
 const DEFAULT_CATEGORIES = [
-  { id: 'default_expense_food', name: 'Alimentação', icon: 'utensils', color: '#EF4444', type: 'expense' },
+  { id: 'default_expense_food', name: 'Alimentação', icon: 'cutlery', color: '#EF4444', type: 'expense' },
   { id: 'default_expense_home', name: 'Moradia', icon: 'home', color: '#F59E0B', type: 'expense' },
   { id: 'default_expense_transport', name: 'Transporte', icon: 'car', color: '#3B82F6', type: 'expense' },
   { id: 'default_expense_health', name: 'Saúde', icon: 'heart', color: '#10B981', type: 'expense' },
   { id: 'default_expense_education', name: 'Educação', icon: 'book', color: '#8B5CF6', type: 'expense' },
   { id: 'default_expense_leisure', name: 'Lazer', icon: 'film', color: '#EC4899', type: 'expense' },
-  { id: 'default_expense_subscriptions', name: 'Assinaturas', icon: 'refresh-cw', color: '#6366F1', type: 'expense' },
+  { id: 'default_expense_subscriptions', name: 'Assinaturas', icon: 'refresh', color: '#6366F1', type: 'expense' },
   { id: 'default_expense_shopping', name: 'Compras', icon: 'shopping-bag', color: '#14B8A6', type: 'expense' },
   { id: 'default_expense_taxes', name: 'Impostos', icon: 'file-text', color: '#6B7280', type: 'expense' },
-  { id: 'default_expense_investments', name: 'Investimentos', icon: 'trending-up', color: '#059669', type: 'expense' },
+  { id: 'default_expense_investments', name: 'Investimentos', icon: 'line-chart', color: '#059669', type: 'expense' },
   { id: 'default_income_salary', name: 'Salário', icon: 'briefcase', color: '#10B981', type: 'income' },
   { id: 'default_income_extra', name: 'Renda Extra', icon: 'plus-circle', color: '#34D399', type: 'income' },
-  { id: 'default_income_yield', name: 'Rendimentos', icon: 'dollar-sign', color: '#059669', type: 'income' },
-  { id: 'default_income_other', name: 'Outras Receitas', icon: 'arrow-down-circle', color: '#6EE7B7', type: 'income' },
+  { id: 'default_income_yield', name: 'Rendimentos', icon: 'dollar', color: '#059669', type: 'income' },
+  { id: 'default_income_other', name: 'Outras Receitas', icon: 'arrow-circle-down', color: '#6EE7B7', type: 'income' },
   { id: 'default_transfer', name: 'Transferência', icon: 'repeat', color: '#64748B', type: 'transfer' },
 ];
 
