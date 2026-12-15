@@ -94,8 +94,8 @@ npm run typecheck
 
 1. Clone o repositório:
    ```bash
-   git clone https://github.com/fabiolucasz/moco-frontend.git
-   cd moco-frontend
+   git clone https://github.com/fabiolucasz/finpilot.git
+   cd finpilot
    ```
 
 2. Instale as dependências:
