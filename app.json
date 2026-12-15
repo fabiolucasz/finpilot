@@ -27,9 +27,9 @@
         "kotlin.incremental": "true"
       }
     },
-    "web": {
-      "bundler": "metro"
-    },
+    "platforms": [
+      "android"
+    ],
     "plugins": [
       "expo-router",
       "expo-web-browser",
