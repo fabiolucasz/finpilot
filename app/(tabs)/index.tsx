@@ -1,14 +1,16 @@
 // app/(tabs)/index.tsx
-import React, { useState } from 'react';
-import { View, Text, ActivityIndicator, StyleSheet, ScrollView, TouchableOpacity, Platform } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, ActivityIndicator, StyleSheet, ScrollView, TouchableOpacity, Platform, Modal, TextInput, KeyboardAvoidingView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from '../../src/contexts/AuthContext';
 import api from '../../src/api/client';
 import { colors, spacing, typography, radii } from '../../src/constants/theme';
 import { useQuery } from '@tanstack/react-query';
 import { getDashboard as getFirestoreDashboard } from '../../src/firebase/firestore';
 import { useTransactions } from '../../src/hooks/useTransactions';
+import { centsToMoneyInput, formatMoneyInput } from '../../src/utils/money';
 
 type DashboardResponse = {
   total_balance_cents: number;
@@ -51,11 +53,27 @@ export default function DashboardScreen(): React.JSX.Element {
   const [currentYear, setCurrentYear] = useState(now.getFullYear());
   const [currentMonth, setCurrentMonth] = useState(now.getMonth()); // 0-indexed
 
+  // Category budgets state
+  const [budgets, setBudgets] = useState<Record<string, number>>({});
+  const [isBudgetModalVisible, setIsBudgetModalVisible] = useState(false);
+  const [selectedCatForBudget, setSelectedCatForBudget] = useState<{ id: string; name: string } | null>(null);
+  const [budgetInput, setBudgetInput] = useState('');
+
   const { data: allTransactions } = useTransactions();
   const availableMonthKeys = React.useMemo(
     () => [...new Set((allTransactions ?? []).map((t) => t.transaction_date.slice(0, 7)))].sort(),
     [allTransactions],
   );
+
+  useEffect(() => {
+    AsyncStorage.getItem('finpilot_category_budgets').then((res) => {
+      if (res) {
+        try {
+          setBudgets(JSON.parse(res));
+        } catch {}
+      }
+    });
+  }, []);
 
   const selectedYear = currentYear;
   const selectedMonth = currentMonth + 1; // 1-indexed
@@ -173,6 +191,40 @@ export default function DashboardScreen(): React.JSX.Element {
     return 'tag';
   };
 
+  const openBudgetModal = (catId: string, catName: string, currentBudget: number) => {
+    setSelectedCatForBudget({ id: catId, name: catName });
+    setBudgetInput(currentBudget ? centsToMoneyInput(currentBudget) : '');
+    setIsBudgetModalVisible(true);
+  };
+
+  const handleSaveBudget = async () => {
+    if (!selectedCatForBudget) return;
+    try {
+      const clean = budgetInput.replace(/\./g, '').replace(',', '.');
+      const val = parseFloat(clean);
+      const cents = isNaN(val) ? 0 : Math.round(val * 100);
+      const updated = { ...budgets, [selectedCatForBudget.id]: cents };
+      setBudgets(updated);
+      await AsyncStorage.setItem('finpilot_category_budgets', JSON.stringify(updated));
+      setIsBudgetModalVisible(false);
+      setSelectedCatForBudget(null);
+      setBudgetInput('');
+    } catch {}
+  };
+
+  const handleDeleteBudget = async () => {
+    if (!selectedCatForBudget) return;
+    try {
+      const updated = { ...budgets };
+      delete updated[selectedCatForBudget.id];
+      setBudgets(updated);
+      await AsyncStorage.setItem('finpilot_category_budgets', JSON.stringify(updated));
+      setIsBudgetModalVisible(false);
+      setSelectedCatForBudget(null);
+      setBudgetInput('');
+    } catch {}
+  };
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
@@ -224,27 +276,76 @@ export default function DashboardScreen(): React.JSX.Element {
           </View>
         </View>
 
-        {/* Spending by category */}
-        <Text style={styles.sectionTitle}>Despesas por Categoria</Text>
+        {/* Orçamento e Alertas por Categoria */}
+        <Text style={styles.sectionTitle}>Orçamento & Alertas por Categoria</Text>
         {data.spending_by_category.length === 0 ? (
           <Text style={styles.emptyText}>Nenhuma despesa neste mês.</Text>
         ) : (
-          data.spending_by_category.map((cat) => (
-            <View key={cat.category_id ?? cat.category_name} style={styles.categoryRow}>
-              <View style={[styles.categoryBadge, { backgroundColor: cat.color }]}>
-                <FontAwesome
-                  name={getIconForCategory(cat.icon) as any}
-                  size={16}
-                  color={colors.white}
-                />
+          data.spending_by_category.map((cat) => {
+            const catId = cat.category_id ?? cat.category_name;
+            const planned = budgets[catId] ?? 0;
+            const spent = cat.amount_cents;
+            const ratio = planned > 0 ? (spent / planned) * 100 : 0;
+
+            let alertBadge = null;
+            if (planned > 0) {
+              if (ratio >= 100) {
+                alertBadge = { text: '100% - Estourado!', color: colors.expense };
+              } else if (ratio >= 90) {
+                alertBadge = { text: '90% - Limite!', color: '#F97316' };
+              } else if (ratio >= 80) {
+                alertBadge = { text: '80% - Alerta', color: '#F59E0B' };
+              } else if (ratio >= 50) {
+                alertBadge = { text: '50% - Atenção', color: '#3B82F6' };
+              }
+            }
+
+            return (
+              <View key={catId} style={styles.categoryAnalysisCard}>
+                <View style={styles.catHeader}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                    <View style={[styles.catBadge, { backgroundColor: cat.color }]}>
+                      <FontAwesome name={getIconForCategory(cat.icon) as any} size={14} color={colors.white} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.catName} numberOfLines={1}>{cat.category_name}</Text>
+                      <Text style={styles.catBudgetInfo}>
+                        Planejado: {planned > 0 ? formatBRL(planned) : 'Não definido'}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                    <Text style={styles.catAmount}>{formatBRL(spent)}</Text>
+                    <TouchableOpacity onPress={() => openBudgetModal(catId, cat.category_name, planned)}>
+                      <Text style={styles.editBudgetLink}>{planned > 0 ? 'Editar Meta' : 'Adicionar Meta'}</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                {alertBadge && (
+                  <View style={[styles.alertBadgeBox, { backgroundColor: alertBadge.color + '20', borderColor: alertBadge.color }]}>
+                    <FontAwesome name="exclamation-triangle" size={12} color={alertBadge.color} />
+                    <Text style={[styles.alertBadgeText, { color: alertBadge.color }]}>{alertBadge.text}</Text>
+                  </View>
+                )}
+
+                <View style={styles.progressBarBg}>
+                  <View
+                    style={[
+                      styles.progressBarFill,
+                      {
+                        width: `${Math.min(100, ratio > 0 ? ratio : cat.percentage)}%`,
+                        backgroundColor: ratio >= 100 ? colors.expense : cat.color,
+                      },
+                    ]}
+                  />
+                </View>
+                <Text style={styles.catPercent}>
+                  {planned > 0 ? `${ratio.toFixed(1)}% do orçamento` : `${cat.percentage.toFixed(1)}% do total`}
+                </Text>
               </View>
-              <View style={styles.categoryInfo}>
-                <Text style={styles.categoryName}>{cat.category_name}</Text>
-                <Text style={styles.categoryPercent}>{cat.percentage.toFixed(1)}%</Text>
-              </View>
-              <Text style={styles.categoryAmount}>{formatBRL(cat.amount_cents)}</Text>
-            </View>
-          ))
+            );
+          })
         )}
 
         {/* Recent transactions */}
@@ -265,6 +366,49 @@ export default function DashboardScreen(): React.JSX.Element {
           ))
         )}
       </ScrollView>
+
+      {/* Modal: Definir / Editar Orçamento */}
+      <Modal visible={isBudgetModalVisible} transparent animationType="slide" onRequestClose={() => setIsBudgetModalVisible(false)}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+        >
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Definir Orçamento: {selectedCatForBudget?.name}</Text>
+              <TouchableOpacity onPress={() => setIsBudgetModalVisible(false)}>
+                <FontAwesome name="times" size={20} color={colors.textMuted} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              <Text style={styles.inputLabel}>Valor Planejado (R$) *</Text>
+              <TextInput
+                style={styles.modalInput}
+                placeholder="0,00"
+                placeholderTextColor={colors.textMuted}
+                keyboardType="numeric"
+                value={budgetInput}
+                onChangeText={(val) => setBudgetInput(formatMoneyInput(val))}
+              />
+
+              <View style={styles.modalButtonsRow}>
+                {selectedCatForBudget && budgets[selectedCatForBudget.id] > 0 && (
+                  <TouchableOpacity style={styles.deleteButton} onPress={handleDeleteBudget}>
+                    <Text style={styles.deleteButtonText}>Excluir</Text>
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity style={styles.cancelButton} onPress={() => setIsBudgetModalVisible(false)}>
+                  <Text style={styles.cancelButtonText}>Cancelar</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.saveButton} onPress={handleSaveBudget}>
+                  <Text style={styles.saveButtonText}>Salvar</Text>
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -374,35 +518,75 @@ const styles = StyleSheet.create({
     fontStyle: 'italic',
     marginVertical: spacing.sm,
   },
-  categoryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: spacing.xs,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+  categoryAnalysisCard: {
+    padding: 12,
+    marginBottom: 8,
+    backgroundColor: colors.surface,
+    borderRadius: radii.md,
   },
-  categoryBadge: {
-    width: 32,
-    height: 32,
-    borderRadius: radii.full,
+  catHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  catBadge: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: spacing.sm,
   },
-  categoryInfo: {
-    flex: 1,
-  },
-  categoryName: {
-    ...typography.body,
+  catName: {
+    fontSize: 13,
+    fontWeight: '600',
     color: colors.textPrimary,
   },
-  categoryPercent: {
-    ...typography.caption,
-    color: colors.textSecondary,
+  catBudgetInfo: {
+    fontSize: 11,
+    color: colors.textMuted,
+    marginTop: 1,
   },
-  categoryAmount: {
-    ...typography.body,
+  catAmount: {
+    fontSize: 13,
+    fontWeight: '700',
     color: colors.textPrimary,
+  },
+  editBudgetLink: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.primary,
+  },
+  alertBadgeBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+    alignSelf: 'flex-start',
+    marginBottom: 6,
+  },
+  alertBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  progressBarBg: {
+    height: 6,
+    backgroundColor: colors.surfaceElevated,
+    borderRadius: 3,
+    overflow: 'hidden',
+    marginBottom: 4,
+  },
+  progressBarFill: {
+    height: '100%',
+    borderRadius: 3,
+  },
+  catPercent: {
+    fontSize: 10,
+    color: colors.textMuted,
+    textAlign: 'right',
   },
   txRow: {
     flexDirection: 'row',
@@ -426,5 +610,92 @@ const styles = StyleSheet.create({
   txAmount: {
     ...typography.body,
     fontWeight: '600',
+  },
+  // Modal
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: colors.overlay,
+    justifyContent: 'flex-end',
+  },
+  modalContent: {
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 20,
+    maxHeight: '80%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  modalTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  inputLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
+    marginBottom: 6,
+    marginTop: 10,
+  },
+  modalInput: {
+    backgroundColor: colors.surfaceElevated,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    color: colors.textPrimary,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+  },
+  modalButtonsRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 20,
+    marginBottom: 10,
+  },
+  deleteButton: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 8,
+    backgroundColor: 'rgba(239, 68, 68, 0.15)',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.expense,
+  },
+  deleteButtonText: {
+    color: colors.expense,
+    fontWeight: '600',
+    fontSize: 14,
+  },
+  cancelButton: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 8,
+    backgroundColor: colors.surfaceElevated,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  cancelButtonText: {
+    color: colors.textMuted,
+    fontWeight: '600',
+    fontSize: 14,
+  },
+  saveButton: {
+    flex: 2,
+    paddingVertical: 12,
+    borderRadius: 8,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+  },
+  saveButtonText: {
+    color: colors.white,
+    fontWeight: '700',
+    fontSize: 14,
   },
 });

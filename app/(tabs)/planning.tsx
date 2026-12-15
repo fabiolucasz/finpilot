@@ -151,6 +151,19 @@ export default function PlanningScreen() {
     } catch {}
   };
 
+  const handleDeleteBudget = async () => {
+    if (!selectedCatForBudget) return;
+    try {
+      const updated = { ...budgets };
+      delete updated[selectedCatForBudget.id];
+      setBudgets(updated);
+      await AsyncStorage.setItem('finpilot_category_budgets', JSON.stringify(updated));
+      setIsBudgetModalVisible(false);
+      setSelectedCatForBudget(null);
+      setBudgetInput('');
+    } catch {}
+  };
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
@@ -281,7 +294,7 @@ export default function PlanningScreen() {
                   <View style={{ alignItems: 'flex-end', gap: 4 }}>
                     <Text style={styles.catAmount}>{formatBRL(spent)}</Text>
                     <TouchableOpacity onPress={() => openBudgetModal(cat.id, cat.name, planned)}>
-                      <Text style={styles.editBudgetLink}>Editar Meta</Text>
+                      <Text style={styles.editBudgetLink}>{planned > 0 ? 'Editar Meta' : 'Adicionar Meta'}</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -313,7 +326,7 @@ export default function PlanningScreen() {
         )}
       </ScrollView>
 
-      {/* Modal: Definir Orçamento */}
+      {/* Modal: Definir / Editar Orçamento */}
       <Modal visible={isBudgetModalVisible} transparent animationType="slide" onRequestClose={() => setIsBudgetModalVisible(false)}>
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -339,11 +352,16 @@ export default function PlanningScreen() {
               />
 
               <View style={styles.modalButtonsRow}>
+                {selectedCatForBudget && budgets[selectedCatForBudget.id] > 0 && (
+                  <TouchableOpacity style={styles.deleteButton} onPress={handleDeleteBudget}>
+                    <Text style={styles.deleteButtonText}>Excluir</Text>
+                  </TouchableOpacity>
+                )}
                 <TouchableOpacity style={styles.cancelButton} onPress={() => setIsBudgetModalVisible(false)}>
                   <Text style={styles.cancelButtonText}>Cancelar</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.saveButton} onPress={handleSaveBudget}>
-                  <Text style={styles.saveButtonText}>Salvar Orçamento</Text>
+                  <Text style={styles.saveButtonText}>Salvar</Text>
                 </TouchableOpacity>
               </View>
             </ScrollView>
@@ -646,6 +664,20 @@ const styles = StyleSheet.create({
     gap: 12,
     marginTop: 20,
     marginBottom: 10,
+  },
+  deleteButton: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 8,
+    backgroundColor: 'rgba(239, 68, 68, 0.15)',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.expense,
+  },
+  deleteButtonText: {
+    color: colors.expense,
+    fontWeight: '600',
+    fontSize: 14,
   },
   cancelButton: {
     flex: 1,
