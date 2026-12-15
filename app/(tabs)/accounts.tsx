@@ -21,10 +21,12 @@ import {
   useDeleteAccount,
   type FinancialAccount,
 } from '../../src/hooks/useAccounts';
+import { useTransactions, type Transaction } from '../../src/hooks/useTransactions';
 import { centsToMoneyInput, moneyInputToCents, formatMoneyInput } from '../../src/utils/money';
 
 export default function AccountsScreen() {
   const { data: accounts, isLoading, isError, refetch } = useAccounts();
+  const { data: allTransactions } = useTransactions();
   const createAccountMutation = useCreateAccount();
   const updateAccountMutation = useUpdateAccount();
   const deleteAccountMutation = useDeleteAccount();
@@ -37,6 +39,12 @@ export default function AccountsScreen() {
   >('cash_wallet');
   const [initialBalance, setInitialBalance] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Selected account for transaction drill-down modal
+  const [selectedAccountForTx, setSelectedAccountForTx] = useState<FinancialAccount | null>(null);
+  const now = new Date();
+  const [txModalYear, setTxModalYear] = useState(now.getFullYear());
+  const [txModalMonth, setTxModalMonth] = useState(now.getMonth());
 
   const formatBRL = (cents: number) => {
     return (cents / 100).toLocaleString('pt-BR', {
@@ -169,7 +177,7 @@ export default function AccountsScreen() {
 
         {/* Accounts List */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Suas Contas e Carteiras</Text>
+          <Text style={styles.sectionTitle}>Suas Contas e Carteiras (Toque para ver transações)</Text>
 
           {isLoading ? (
             <ActivityIndicator size="small" color={colors.primary} style={styles.loader} />
@@ -182,35 +190,37 @@ export default function AccountsScreen() {
             </View>
           ) : accounts && accounts.length > 0 ? (
             accounts.map((acc: FinancialAccount) => (
-              <Card key={acc.id} style={styles.accountCard}>
-                <View style={styles.accountCardHeader}>
-                  <View style={styles.accountIconBox}>
-                    <FontAwesome name={getAccountIcon(acc.account_type)} size={18} color={colors.primary} />
-                  </View>
-                  <View style={styles.accountDetails}>
-                    <Text style={styles.accountName}>{acc.name}</Text>
-                    <Text style={styles.accountType}>{getAccountTypeLabel(acc.account_type)}</Text>
-                  </View>
-                  <View style={styles.balanceContainer}>
-                    <Text
-                      style={[
-                        styles.accountBalance,
-                        { color: acc.balance_cents >= 0 ? colors.income : colors.expense },
-                      ]}
-                    >
-                      {formatBRL(acc.balance_cents)}
-                    </Text>
-                    <View style={styles.accountActions}>
-                      <TouchableOpacity onPress={() => openEditAccount(acc)} accessibilityLabel="Editar carteira">
-                        <FontAwesome name="pencil" size={15} color={colors.primary} />
-                      </TouchableOpacity>
-                      <TouchableOpacity onPress={() => handleDeleteAccount(acc)} accessibilityLabel="Excluir carteira">
-                        <FontAwesome name="trash" size={15} color={colors.expense} />
-                      </TouchableOpacity>
+              <TouchableOpacity key={acc.id} activeOpacity={0.8} onPress={() => setSelectedAccountForTx(acc)}>
+                <Card style={styles.accountCard}>
+                  <View style={styles.accountCardHeader}>
+                    <View style={styles.accountIconBox}>
+                      <FontAwesome name={getAccountIcon(acc.account_type)} size={18} color={colors.primary} />
+                    </View>
+                    <View style={styles.accountDetails}>
+                      <Text style={styles.accountName}>{acc.name}</Text>
+                      <Text style={styles.accountType}>{getAccountTypeLabel(acc.account_type)}</Text>
+                    </View>
+                    <View style={styles.balanceContainer}>
+                      <Text
+                        style={[
+                          styles.accountBalance,
+                          { color: acc.balance_cents >= 0 ? colors.income : colors.expense },
+                        ]}
+                      >
+                        {formatBRL(acc.balance_cents)}
+                      </Text>
+                      <View style={styles.accountActions}>
+                        <TouchableOpacity onPress={(e) => { e.stopPropagation(); openEditAccount(acc); }} accessibilityLabel="Editar carteira">
+                          <FontAwesome name="pencil" size={15} color={colors.primary} />
+                        </TouchableOpacity>
+                        <TouchableOpacity onPress={(e) => { e.stopPropagation(); handleDeleteAccount(acc); }} accessibilityLabel="Excluir carteira">
+                          <FontAwesome name="trash" size={15} color={colors.expense} />
+                        </TouchableOpacity>
+                      </View>
                     </View>
                   </View>
-                </View>
-              </Card>
+                </Card>
+              </TouchableOpacity>
             ))
           ) : (
             <Card style={styles.emptyCard}>
@@ -241,6 +251,84 @@ export default function AccountsScreen() {
           </Card>
         </View>
       </ScrollView>
+
+      {/* Modal: Transações da Conta */}
+      <Modal visible={Boolean(selectedAccountForTx)} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { maxHeight: '90%' }]}>
+            <View style={styles.modalHeader}>
+              <View>
+                <Text style={styles.modalTitle}>{selectedAccountForTx?.name}</Text>
+                <Text style={styles.accountType}>{selectedAccountForTx ? getAccountTypeLabel(selectedAccountForTx.account_type) : ''}</Text>
+              </View>
+              <TouchableOpacity onPress={() => setSelectedAccountForTx(null)}>
+                <FontAwesome name="times" size={20} color={colors.textMuted} />
+              </TouchableOpacity>
+            </View>
+
+            {/* Month Navigation */}
+            <View style={styles.modalMonthNav}>
+              <TouchableOpacity
+                onPress={() => {
+                  if (txModalMonth === 0) {
+                    setTxModalMonth(11);
+                    setTxModalYear((prev) => prev - 1);
+                  } else {
+                    setTxModalMonth((prev) => prev - 1);
+                  }
+                }}
+              >
+                <FontAwesome name="chevron-left" size={14} color={colors.textPrimary} />
+              </TouchableOpacity>
+              <Text style={styles.modalMonthText}>
+                {['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'][txModalMonth]} {txModalYear}
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  if (txModalMonth === 11) {
+                    setTxModalMonth(0);
+                    setTxModalYear((prev) => prev + 1);
+                  } else {
+                    setTxModalMonth((prev) => prev + 1);
+                  }
+                }}
+              >
+                <FontAwesome name="chevron-right" size={14} color={colors.textPrimary} />
+              </TouchableOpacity>
+            </View>
+
+            {/* Transactions List */}
+            <ScrollView showsVerticalScrollIndicator={false} style={{ marginTop: 6 }}>
+              {(() => {
+                const startDate = new Date(txModalYear, txModalMonth, 1).toISOString().split('T')[0];
+                const endDate = new Date(txModalYear, txModalMonth + 1, 0).toISOString().split('T')[0];
+                const txs = (allTransactions ?? []).filter((tx: Transaction) => {
+                  if (!selectedAccountForTx) return false;
+                  const matches = tx.account_id === selectedAccountForTx.id || tx.destination_account_id === selectedAccountForTx.id;
+                  const inDate = tx.transaction_date >= startDate && tx.transaction_date <= endDate;
+                  return matches && inDate;
+                });
+
+                if (txs.length === 0) {
+                  return <Text style={styles.emptyTextModal}>Nenhum lançamento nesta conta para este mês.</Text>;
+                }
+
+                return txs.map((tx: Transaction) => (
+                  <View key={tx.id} style={styles.modalTxRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.modalTxDesc}>{tx.description}</Text>
+                      <Text style={styles.modalTxDate}>{tx.transaction_date.split('-').reverse().join('/')}</Text>
+                    </View>
+                    <Text style={[styles.modalTxAmount, { color: tx.type === 'income' ? colors.income : colors.expense }]}>
+                      {tx.type === 'income' ? '+' : '-'}{formatBRL(Math.abs(tx.amount_cents))}
+                    </Text>
+                  </View>
+                ));
+              })()}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
 
       {/* Modal: Nova Conta */}
       <Modal visible={isModalOpen} transparent animationType="slide">
@@ -496,6 +584,54 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.info,
   },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  // Modal Month Nav for Account Txs
+  modalMonthNav: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: colors.surfaceElevated,
+    borderRadius: 8,
+    padding: 10,
+    marginBottom: 12,
+  },
+  modalMonthText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.textPrimary,
+  },
+  emptyTextModal: {
+    textAlign: 'center',
+    color: colors.textMuted,
+    fontStyle: 'italic',
+    paddingVertical: 20,
+  },
+  modalTxRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  modalTxDesc: {
+    fontSize: 14,
+    color: colors.textPrimary,
+    fontWeight: '500',
+  },
+  modalTxDate: {
+    fontSize: 11,
+    color: colors.textMuted,
+    marginTop: 2,
+  },
+  modalTxAmount: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
   // Modal
   modalOverlay: {
     flex: 1,
@@ -514,11 +650,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 16,
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: colors.textPrimary,
   },
   inputLabel: {
     fontSize: 12,

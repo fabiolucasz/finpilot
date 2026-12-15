@@ -7,6 +7,7 @@ import api from '../../src/api/client';
 import { colors, spacing, typography, radii } from '../../src/constants/theme';
 import { useQuery } from '@tanstack/react-query';
 import { getDashboard as getFirestoreDashboard } from '../../src/firebase/firestore';
+import { useTransactions } from '../../src/hooks/useTransactions';
 
 type DashboardResponse = {
   total_balance_cents: number;
@@ -49,7 +50,21 @@ export default function DashboardScreen(): React.JSX.Element {
   const [currentYear, setCurrentYear] = useState(now.getFullYear());
   const [currentMonth, setCurrentMonth] = useState(now.getMonth()); // 0-indexed
 
+  const { data: allTransactions } = useTransactions();
+  const availableMonthKeys = React.useMemo(
+    () => [...new Set((allTransactions ?? []).map((t) => t.transaction_date.slice(0, 7)))].sort(),
+    [allTransactions],
+  );
+
+  const selectedYear = currentYear;
+  const selectedMonth = currentMonth + 1; // 1-indexed
+
+  const currentMonthKey = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}`;
+  const hasPrevious = availableMonthKeys.some((mk) => mk < currentMonthKey);
+  const hasNext = availableMonthKeys.some((mk) => mk > currentMonthKey);
+
   const handlePreviousMonth = () => {
+    if (!hasPrevious) return;
     if (currentMonth === 0) {
       setCurrentMonth(11);
       setCurrentYear((prev) => prev - 1);
@@ -59,6 +74,7 @@ export default function DashboardScreen(): React.JSX.Element {
   };
 
   const handleNextMonth = () => {
+    if (!hasNext) return;
     if (currentMonth === 11) {
       setCurrentMonth(0);
       setCurrentYear((prev) => prev + 1);
@@ -80,9 +96,6 @@ export default function DashboardScreen(): React.JSX.Element {
     ];
     return months[monthIndex];
   };
-
-  const selectedYear = currentYear;
-  const selectedMonth = currentMonth + 1; // 1-indexed
 
   const { data, isLoading, error, refetch } = useQuery<DashboardResponse>({
     queryKey: ['dashboard', selectedYear, selectedMonth],
@@ -167,21 +180,23 @@ export default function DashboardScreen(): React.JSX.Element {
       {/* Month Navigation */}
       <View style={styles.monthNavigation}>
         <TouchableOpacity
-          style={styles.monthNavButton}
+          style={[styles.monthNavButton, !hasPrevious && styles.monthNavButtonDisabled]}
           onPress={handlePreviousMonth}
+          disabled={!hasPrevious}
           accessibilityLabel="Mês anterior"
         >
-          <FontAwesome name="chevron-left" size={16} color={colors.textPrimary} />
+          <FontAwesome name="chevron-left" size={16} color={hasPrevious ? colors.textPrimary : colors.textMuted} />
         </TouchableOpacity>
         <TouchableOpacity style={styles.monthNavCenter} onPress={handleCurrentMonth}>
           <Text style={styles.monthNavText}>{getMonthName(currentMonth)} {currentYear}</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={styles.monthNavButton}
+          style={[styles.monthNavButton, !hasNext && styles.monthNavButtonDisabled]}
           onPress={handleNextMonth}
+          disabled={!hasNext}
           accessibilityLabel="Próximo mês"
         >
-          <FontAwesome name="chevron-right" size={16} color={colors.textPrimary} />
+          <FontAwesome name="chevron-right" size={16} color={hasNext ? colors.textPrimary : colors.textMuted} />
         </TouchableOpacity>
       </View>
 
@@ -288,6 +303,9 @@ const styles = StyleSheet.create({
     padding: spacing.xs,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  monthNavButtonDisabled: {
+    opacity: 0.3,
   },
   monthNavCenter: {
     paddingHorizontal: spacing.md,

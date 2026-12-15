@@ -1,0 +1,5 @@
+- `[x]` 1. Restringir botões de navegação de mês no Dashboard com base em transações existentes
+- `[x]` 2. Adicionar modal/visualização de transações mensais por conta na aba Contas
+- `[x]` 3. Implementar a aba Planejamento (orçamentos e metas)
+- `[x]` 4. Implementar análise de dados comparativa entre o mês atual e anterior com filtros interativos
+- `[x]` 5. Verificação de tipos (`npm run typecheck`) e testes finais
