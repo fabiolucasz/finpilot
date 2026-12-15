@@ -1,6 +1,7 @@
 // app/(tabs)/index.tsx
 import React, { useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet, ScrollView, TouchableOpacity, Platform } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome } from '@expo/vector-icons';
 import { useAuth } from '../../src/contexts/AuthContext';
 import api from '../../src/api/client';
@@ -173,96 +174,98 @@ export default function DashboardScreen(): React.JSX.Element {
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {/* Header */}
-      <Text style={styles.title}>Dashboard Financeiro</Text>
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <ScrollView contentContainerStyle={styles.content}>
+        {/* Header */}
+        <Text style={styles.title}>Dashboard Financeiro</Text>
 
-      {/* Month Navigation */}
-      <View style={styles.monthNavigation}>
-        <TouchableOpacity
-          style={[styles.monthNavButton, !hasPrevious && styles.monthNavButtonDisabled]}
-          onPress={handlePreviousMonth}
-          disabled={!hasPrevious}
-          accessibilityLabel="Mês anterior"
-        >
-          <FontAwesome name="chevron-left" size={16} color={hasPrevious ? colors.textPrimary : colors.textMuted} />
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.monthNavCenter} onPress={handleCurrentMonth}>
-          <Text style={styles.monthNavText}>{getMonthName(currentMonth)} {currentYear}</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.monthNavButton, !hasNext && styles.monthNavButtonDisabled]}
-          onPress={handleNextMonth}
-          disabled={!hasNext}
-          accessibilityLabel="Próximo mês"
-        >
-          <FontAwesome name="chevron-right" size={16} color={hasNext ? colors.textPrimary : colors.textMuted} />
-        </TouchableOpacity>
-      </View>
-
-      {/* Balance card */}
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Saldo Total ({getMonthName(currentMonth)})</Text>
-        <Text style={styles.balance}>{formatBRL(data.total_balance_cents)}</Text>
-      </View>
-
-      {/* Income / Expense summary */}
-      <View style={styles.row}>
-        <View style={styles.summaryBox}>
-          <Text style={styles.summaryLabel}>Receitas (mês)</Text>
-          <Text style={[styles.summaryValue, styles.incomeValue]}>{formatBRL(data.month_income_cents)}</Text>
+        {/* Month Navigation */}
+        <View style={styles.monthNavigation}>
+          <TouchableOpacity
+            style={[styles.monthNavButton, !hasPrevious && styles.monthNavButtonDisabled]}
+            onPress={handlePreviousMonth}
+            disabled={!hasPrevious}
+            accessibilityLabel="Mês anterior"
+          >
+            <FontAwesome name="chevron-left" size={16} color={hasPrevious ? colors.textPrimary : colors.textMuted} />
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.monthNavCenter} onPress={handleCurrentMonth}>
+            <Text style={styles.monthNavText}>{getMonthName(currentMonth)} {currentYear}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.monthNavButton, !hasNext && styles.monthNavButtonDisabled]}
+            onPress={handleNextMonth}
+            disabled={!hasNext}
+            accessibilityLabel="Próximo mês"
+          >
+            <FontAwesome name="chevron-right" size={16} color={hasNext ? colors.textPrimary : colors.textMuted} />
+          </TouchableOpacity>
         </View>
-        <View style={styles.summaryBox}>
-          <Text style={styles.summaryLabel}>Despesas (mês)</Text>
-          <Text style={[styles.summaryValue, styles.expenseValue]}>{formatBRL(data.month_expense_cents)}</Text>
-        </View>
-        <View style={styles.summaryBox}>
-          <Text style={styles.summaryLabel}>Líquido (mês)</Text>
-          <Text style={[styles.summaryValue, { color: data.month_net_cents >= 0 ? colors.income : colors.expense }]}>{formatBRL(data.month_net_cents)}</Text>
-        </View>
-      </View>
 
-      {/* Spending by category */}
-      <Text style={styles.sectionTitle}>Despesas por Categoria</Text>
-      {data.spending_by_category.length === 0 ? (
-        <Text style={styles.emptyText}>Nenhuma despesa neste mês.</Text>
-      ) : (
-        data.spending_by_category.map((cat) => (
-          <View key={cat.category_id ?? cat.category_name} style={styles.categoryRow}>
-            <View style={[styles.categoryBadge, { backgroundColor: cat.color }]}>
-              <FontAwesome
-                name={getIconForCategory(cat.icon) as any}
-                size={16}
-                color={colors.white}
-              />
-            </View>
-            <View style={styles.categoryInfo}>
-              <Text style={styles.categoryName}>{cat.category_name}</Text>
-              <Text style={styles.categoryPercent}>{cat.percentage.toFixed(1)}%</Text>
-            </View>
-            <Text style={styles.categoryAmount}>{formatBRL(cat.amount_cents)}</Text>
+        {/* Balance card */}
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Saldo Total ({getMonthName(currentMonth)})</Text>
+          <Text style={styles.balance}>{formatBRL(data.total_balance_cents)}</Text>
+        </View>
+
+        {/* Income / Expense summary */}
+        <View style={styles.row}>
+          <View style={styles.summaryBox}>
+            <Text style={styles.summaryLabel}>Receitas (mês)</Text>
+            <Text style={[styles.summaryValue, styles.incomeValue]}>{formatBRL(data.month_income_cents)}</Text>
           </View>
-        ))
-      )}
-
-      {/* Recent transactions */}
-      <Text style={styles.sectionTitle}>Transações Recentes</Text>
-      {data.recent_transactions.length === 0 ? (
-        <Text style={styles.emptyText}>Nenhuma transação encontrada para este mês.</Text>
-      ) : (
-        data.recent_transactions.map((tx) => (
-          <View key={tx.id} style={styles.txRow}>
-            <View style={styles.txInfo}>
-              <Text style={styles.txDesc}>{tx.description}</Text>
-              <Text style={styles.txDate}>{formatDate(tx.transaction_date)}</Text>
-            </View>
-            <Text style={[styles.txAmount, { color: tx.type === 'income' ? colors.income : colors.expense }]}>
-              {tx.type === 'income' ? '+' : '-'}{formatBRL(Math.abs(tx.amount_cents))}
-            </Text>
+          <View style={styles.summaryBox}>
+            <Text style={styles.summaryLabel}>Despesas (mês)</Text>
+            <Text style={[styles.summaryValue, styles.expenseValue]}>{formatBRL(data.month_expense_cents)}</Text>
           </View>
-        ))
-      )}
-    </ScrollView>
+          <View style={styles.summaryBox}>
+            <Text style={styles.summaryLabel}>Líquido (mês)</Text>
+            <Text style={[styles.summaryValue, { color: data.month_net_cents >= 0 ? colors.income : colors.expense }]}>{formatBRL(data.month_net_cents)}</Text>
+          </View>
+        </View>
+
+        {/* Spending by category */}
+        <Text style={styles.sectionTitle}>Despesas por Categoria</Text>
+        {data.spending_by_category.length === 0 ? (
+          <Text style={styles.emptyText}>Nenhuma despesa neste mês.</Text>
+        ) : (
+          data.spending_by_category.map((cat) => (
+            <View key={cat.category_id ?? cat.category_name} style={styles.categoryRow}>
+              <View style={[styles.categoryBadge, { backgroundColor: cat.color }]}>
+                <FontAwesome
+                  name={getIconForCategory(cat.icon) as any}
+                  size={16}
+                  color={colors.white}
+                />
+              </View>
+              <View style={styles.categoryInfo}>
+                <Text style={styles.categoryName}>{cat.category_name}</Text>
+                <Text style={styles.categoryPercent}>{cat.percentage.toFixed(1)}%</Text>
+              </View>
+              <Text style={styles.categoryAmount}>{formatBRL(cat.amount_cents)}</Text>
+            </View>
+          ))
+        )}
+
+        {/* Recent transactions */}
+        <Text style={styles.sectionTitle}>Transações Recentes</Text>
+        {data.recent_transactions.length === 0 ? (
+          <Text style={styles.emptyText}>Nenhuma transação encontrada para este mês.</Text>
+        ) : (
+          data.recent_transactions.map((tx) => (
+            <View key={tx.id} style={styles.txRow}>
+              <View style={styles.txInfo}>
+                <Text style={styles.txDesc}>{tx.description}</Text>
+                <Text style={styles.txDate}>{formatDate(tx.transaction_date)}</Text>
+              </View>
+              <Text style={[styles.txAmount, { color: tx.type === 'income' ? colors.income : colors.expense }]}>
+                {tx.type === 'income' ? '+' : '-'}{formatBRL(Math.abs(tx.amount_cents))}
+              </Text>
+            </View>
+          ))
+        )}
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 

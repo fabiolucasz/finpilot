@@ -10,7 +10,10 @@ import {
   TextInput,
   ActivityIndicator,
   Alert,
+  Platform,
+  KeyboardAvoidingView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome } from '@expo/vector-icons';
 import { colors } from '../../src/constants/theme';
 import { Card } from '../../src/components/ui/Card';
@@ -161,7 +164,7 @@ export default function AccountsScreen() {
   };
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
         {/* Header */}
         <View style={styles.header}>
@@ -254,7 +257,7 @@ export default function AccountsScreen() {
 
       {/* Modal: Transações da Conta */}
       <Modal visible={Boolean(selectedAccountForTx)} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
           <View style={[styles.modalContent, { maxHeight: '90%' }]}>
             <View style={styles.modalHeader}>
               <View>
@@ -327,12 +330,12 @@ export default function AccountsScreen() {
               })()}
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Modal: Nova Conta */}
       <Modal visible={isModalOpen} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>{editingAccount ? 'Editar Conta ou Carteira' : 'Nova Conta ou Carteira'}</Text>
@@ -418,9 +421,9 @@ export default function AccountsScreen() {
               </View>
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -584,11 +587,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.info,
   },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: colors.textPrimary,
-  },
   // Modal Month Nav for Account Txs
   modalMonthNav: {
     flexDirection: 'row',
@@ -650,6 +648,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 16,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: colors.textPrimary,
   },
   inputLabel: {
     fontSize: 12,

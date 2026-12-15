@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../src/contexts/AuthContext';
 import { colors } from '../../src/constants/theme';
@@ -15,7 +16,7 @@ export default function ProfileScreen() {
   };
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top']}>
       <Text style={styles.title}>Perfil</Text>
       <Text style={styles.subtitle}>{state.user?.full_name || 'Usuário'}</Text>
       <Text style={styles.email}>{state.user?.email || ''}</Text>
@@ -26,7 +27,7 @@ export default function ProfileScreen() {
         variant="secondary"
         style={styles.button}
       />
-    </View>
+    </SafeAreaView>
   );
 }
 

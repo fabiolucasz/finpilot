@@ -1,11 +1,14 @@
 // app/(tabs)/planning.tsx
-import React, { useState, useMemo } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import React, { useState, useMemo, useEffect } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Modal, TextInput, ActivityIndicator } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { colors, spacing, typography, radii } from '../../src/constants/theme';
 import { Card } from '../../src/components/ui/Card';
 import { useTransactions } from '../../src/hooks/useTransactions';
 import { useAccounts, type FinancialAccount } from '../../src/hooks/useAccounts';
+import { centsToMoneyInput, moneyInputToCents, formatMoneyInput } from '../../src/utils/money';
 
 export default function PlanningScreen() {
   const now = new Date();
@@ -13,8 +16,24 @@ export default function PlanningScreen() {
   const [currentMonth, setCurrentMonth] = useState(now.getMonth()); // 0-indexed
   const [filterType, setFilterType] = useState<'ALL' | 'INCOME' | 'EXPENSE'>('ALL');
 
+  // Category budgets state
+  const [budgets, setBudgets] = useState<Record<string, number>>({});
+  const [isBudgetModalVisible, setIsBudgetModalVisible] = useState(false);
+  const [selectedCatForBudget, setSelectedCatForBudget] = useState<{ id: string; name: string } | null>(null);
+  const [budgetInput, setBudgetInput] = useState('');
+
   const { data: allTransactions } = useTransactions();
   const { data: accounts } = useAccounts();
+
+  useEffect(() => {
+    AsyncStorage.getItem('finpilot_category_budgets').then((res) => {
+      if (res) {
+        try {
+          setBudgets(JSON.parse(res));
+        } catch {}
+      }
+    });
+  }, []);
 
   const handlePreviousMonth = () => {
     if (currentMonth === 0) {
@@ -53,7 +72,6 @@ export default function PlanningScreen() {
     return reais.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   };
 
-  // Date ranges for current selected month and previous month
   const selectedMonthKey = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}`;
   const prevDate = new Date(currentYear, currentMonth - 1, 1);
   const prevMonthKey = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`;
@@ -85,7 +103,6 @@ export default function PlanningScreen() {
   const incomeGrowth = percentChange(currIncome, prevIncome);
   const expenseGrowth = percentChange(currExpense, prevExpense);
 
-  // Category breakdown for current month filtered by filterType
   const categoryAnalysis = useMemo(() => {
     const map = new Map<string, { name: string; color: string; icon: string; amount: number }>();
     for (const tx of currentMonthTransactions) {
@@ -113,119 +130,222 @@ export default function PlanningScreen() {
       .sort((a, b) => b.amount - a.amount);
   }, [currentMonthTransactions, filterType]);
 
+  const openBudgetModal = (catId: string, catName: string, currentBudget: number) => {
+    setSelectedCatForBudget({ id: catId, name: catName });
+    setBudgetInput(currentBudget ? centsToMoneyInput(currentBudget) : '');
+    setIsBudgetModalVisible(true);
+  };
+
+  const handleSaveBudget = async () => {
+    if (!selectedCatForBudget) return;
+    try {
+      const clean = budgetInput.replace(/\./g, '').replace(',', '.');
+      const val = parseFloat(clean);
+      const cents = isNaN(val) ? 0 : Math.round(val * 100);
+      const updated = { ...budgets, [selectedCatForBudget.id]: cents };
+      setBudgets(updated);
+      await AsyncStorage.setItem('finpilot_category_budgets', JSON.stringify(updated));
+      setIsBudgetModalVisible(false);
+      setSelectedCatForBudget(null);
+      setBudgetInput('');
+    } catch {}
+  };
+
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Text style={styles.title}>Planejamento & Análise</Text>
-      <Text style={styles.subtitle}>Acompanhe suas reservas, orçamentos e comparativos mensais</Text>
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <ScrollView contentContainerStyle={styles.content}>
+        <Text style={styles.title}>Planejamento & Análise</Text>
+        <Text style={styles.subtitle}>Gerencie orçamentos por categoria, alertas e reservas financeiras</Text>
 
-      {/* Month Navigation */}
-      <View style={styles.monthNavigation}>
-        <TouchableOpacity style={styles.monthNavButton} onPress={handlePreviousMonth}>
-          <FontAwesome name="chevron-left" size={16} color={colors.textPrimary} />
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.monthNavCenter} onPress={handleCurrentMonth}>
-          <Text style={styles.monthNavText}>{getMonthName(currentMonth)} {currentYear}</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.monthNavButton} onPress={handleNextMonth}>
-          <FontAwesome name="chevron-right" size={16} color={colors.textPrimary} />
-        </TouchableOpacity>
-      </View>
+        {/* Month Navigation */}
+        <View style={styles.monthNavigation}>
+          <TouchableOpacity style={styles.monthNavButton} onPress={handlePreviousMonth}>
+            <FontAwesome name="chevron-left" size={16} color={colors.textPrimary} />
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.monthNavCenter} onPress={handleCurrentMonth}>
+            <Text style={styles.monthNavText}>{getMonthName(currentMonth)} {currentYear}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.monthNavButton} onPress={handleNextMonth}>
+            <FontAwesome name="chevron-right" size={16} color={colors.textPrimary} />
+          </TouchableOpacity>
+        </View>
 
-      {/* Accounts as Financial Reserves / Cofrinhos */}
-      <Text style={styles.sectionTitle}>Reservas e Contas (Cofrinhos)</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.accountsScroll}>
-        {(accounts ?? []).map((acc: FinancialAccount) => (
-          <Card key={acc.id} style={styles.reserveCard}>
-            <View style={styles.reserveHeader}>
-              <FontAwesome name="bank" size={16} color={colors.primary} />
-              <Text style={styles.reserveName} numberOfLines={1}>{acc.name}</Text>
+        {/* Accounts as Financial Reserves / Cofrinhos */}
+        <Text style={styles.sectionTitle}>Reservas e Contas (Cofrinhos)</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.accountsScroll}>
+          {(accounts ?? []).map((acc: FinancialAccount) => (
+            <Card key={acc.id} style={styles.reserveCard}>
+              <View style={styles.reserveHeader}>
+                <FontAwesome name="bank" size={16} color={colors.primary} />
+                <Text style={styles.reserveName} numberOfLines={1}>{acc.name}</Text>
+              </View>
+              <Text style={[styles.reserveBalance, { color: acc.balance_cents >= 0 ? colors.income : colors.expense }]}>
+                {formatBRL(acc.balance_cents)}
+              </Text>
+              <Text style={styles.reserveType}>Conta Ativa</Text>
+            </Card>
+          ))}
+        </ScrollView>
+
+        {/* Comparative Analysis Card */}
+        <Text style={styles.sectionTitle}>Análise Comparativa (vs. Mês Anterior)</Text>
+        <Card style={styles.analysisCard}>
+          <View style={styles.analysisRow}>
+            <View style={styles.analysisItem}>
+              <Text style={styles.analysisLabel}>Receitas</Text>
+              <Text style={[styles.analysisValue, { color: colors.income }]}>{formatBRL(currIncome)}</Text>
+              <Text style={styles.analysisPrev}>Mês ant: {formatBRL(prevIncome)}</Text>
+              {incomeGrowth !== null && (
+                <Text style={[styles.growthText, { color: incomeGrowth >= 0 ? colors.income : colors.expense }]}>
+                  {incomeGrowth >= 0 ? '▲' : '▼'} {Math.abs(incomeGrowth).toFixed(1)}%
+                </Text>
+              )}
             </View>
-            <Text style={[styles.reserveBalance, { color: acc.balance_cents >= 0 ? colors.income : colors.expense }]}>
-              {formatBRL(acc.balance_cents)}
+            <View style={styles.analysisDivider} />
+            <View style={styles.analysisItem}>
+              <Text style={styles.analysisLabel}>Despesas</Text>
+              <Text style={[styles.analysisValue, { color: colors.expense }]}>{formatBRL(currExpense)}</Text>
+              <Text style={styles.analysisPrev}>Mês ant: {formatBRL(prevExpense)}</Text>
+              {expenseGrowth !== null && (
+                <Text style={[styles.growthText, { color: expenseGrowth <= 0 ? colors.income : colors.expense }]}>
+                  {expenseGrowth <= 0 ? '▼' : '▲'} {Math.abs(expenseGrowth).toFixed(1)}%
+                </Text>
+              )}
+            </View>
+          </View>
+
+          <View style={styles.netBox}>
+            <Text style={styles.netLabel}>Resultado Líquido do Mês</Text>
+            <Text style={[styles.netValue, { color: currNet >= 0 ? colors.income : colors.expense }]}>
+              {formatBRL(currNet)}
             </Text>
-            <Text style={styles.reserveType}>Conta Ativa</Text>
+            <Text style={styles.netPrev}>Mês anterior: {formatBRL(prevNet)}</Text>
+          </View>
+        </Card>
+
+        {/* Category Budgets & Alerts */}
+        <View style={styles.filterSectionHeader}>
+          <Text style={styles.sectionTitle}>Orçamento & Alertas por Categoria</Text>
+          <View style={styles.filterTabs}>
+            {(['ALL', 'INCOME', 'EXPENSE'] as const).map((type) => (
+              <TouchableOpacity
+                key={type}
+                style={[styles.filterTab, filterType === type && styles.filterTabActive]}
+                onPress={() => setFilterType(type)}
+              >
+                <Text style={[styles.filterTabText, filterType === type && styles.filterTabTextActive]}>
+                  {type === 'ALL' ? 'Todos' : type === 'INCOME' ? 'Receitas' : 'Despesas'}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+
+        {categoryAnalysis.length === 0 ? (
+          <Card style={styles.emptyCard}>
+            <Text style={styles.emptyText}>Nenhum registro para este filtro neste mês.</Text>
           </Card>
-        ))}
+        ) : (
+          categoryAnalysis.map((cat) => {
+            const planned = budgets[cat.id] ?? 0;
+            const spent = cat.amount;
+            const ratio = planned > 0 ? (spent / planned) * 100 : 0;
+
+            let alertBadge = null;
+            if (planned > 0) {
+              if (ratio >= 100) {
+                alertBadge = { text: '100% - Estourado!', color: colors.expense };
+              } else if (ratio >= 90) {
+                alertBadge = { text: '90% - Limite!', color: '#F97316' };
+              } else if (ratio >= 80) {
+                alertBadge = { text: '80% - Alerta', color: '#F59E0B' };
+              } else if (ratio >= 50) {
+                alertBadge = { text: '50% - Atenção', color: '#3B82F6' };
+              }
+            }
+
+            return (
+              <Card key={cat.id} style={styles.categoryAnalysisCard}>
+                <View style={styles.catHeader}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                    <View style={[styles.catBadge, { backgroundColor: cat.color }]}>
+                      <FontAwesome name={cat.icon as any} size={14} color={colors.white} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.catName} numberOfLines={1}>{cat.name}</Text>
+                      <Text style={styles.catBudgetInfo}>
+                        Planejado: {planned > 0 ? formatBRL(planned) : 'Não definido'}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                    <Text style={styles.catAmount}>{formatBRL(spent)}</Text>
+                    <TouchableOpacity onPress={() => openBudgetModal(cat.id, cat.name, planned)}>
+                      <Text style={styles.editBudgetLink}>Editar Meta</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                {alertBadge && (
+                  <View style={[styles.alertBadgeBox, { backgroundColor: alertBadge.color + '20', borderColor: alertBadge.color }]}>
+                    <FontAwesome name="exclamation-triangle" size={12} color={alertBadge.color} />
+                    <Text style={[styles.alertBadgeText, { color: alertBadge.color }]}>{alertBadge.text}</Text>
+                  </View>
+                )}
+
+                <View style={styles.progressBarBg}>
+                  <View
+                    style={[
+                      styles.progressBarFill,
+                      {
+                        width: `${Math.min(100, ratio > 0 ? ratio : cat.percentage)}%`,
+                        backgroundColor: ratio >= 100 ? colors.expense : cat.color,
+                      },
+                    ]}
+                  />
+                </View>
+                <Text style={styles.catPercent}>
+                  {planned > 0 ? `${ratio.toFixed(1)}% do orçamento` : `${cat.percentage.toFixed(1)}% do total`}
+                </Text>
+              </Card>
+            );
+          })
+        )}
       </ScrollView>
 
-      {/* Comparative Analysis Card */}
-      <Text style={styles.sectionTitle}>Análise Comparativa (vs. Mês Anterior)</Text>
-      <Card style={styles.analysisCard}>
-        <View style={styles.analysisRow}>
-          <View style={styles.analysisItem}>
-            <Text style={styles.analysisLabel}>Receitas</Text>
-            <Text style={[styles.analysisValue, { color: colors.income }]}>{formatBRL(currIncome)}</Text>
-            <Text style={styles.analysisPrev}>Mês ant: {formatBRL(prevIncome)}</Text>
-            {incomeGrowth !== null && (
-              <Text style={[styles.growthText, { color: incomeGrowth >= 0 ? colors.income : colors.expense }]}>
-                {incomeGrowth >= 0 ? '▲' : '▼'} {Math.abs(incomeGrowth).toFixed(1)}%
-              </Text>
-            )}
-          </View>
-          <View style={styles.analysisDivider} />
-          <View style={styles.analysisItem}>
-            <Text style={styles.analysisLabel}>Despesas</Text>
-            <Text style={[styles.analysisValue, { color: colors.expense }]}>{formatBRL(currExpense)}</Text>
-            <Text style={styles.analysisPrev}>Mês ant: {formatBRL(prevExpense)}</Text>
-            {expenseGrowth !== null && (
-              <Text style={[styles.growthText, { color: expenseGrowth <= 0 ? colors.income : colors.expense }]}>
-                {expenseGrowth <= 0 ? '▼' : '▲'} {Math.abs(expenseGrowth).toFixed(1)}%
-              </Text>
-            )}
-          </View>
-        </View>
-
-        <View style={styles.netBox}>
-          <Text style={styles.netLabel}>Resultado Líquido do Mês</Text>
-          <Text style={[styles.netValue, { color: currNet >= 0 ? colors.income : colors.expense }]}>
-            {formatBRL(currNet)}
-          </Text>
-          <Text style={styles.netPrev}>Mês anterior: {formatBRL(prevNet)}</Text>
-        </View>
-      </Card>
-
-      {/* Interactive Filters & Category Progress Bars */}
-      <View style={styles.filterSectionHeader}>
-        <Text style={styles.sectionTitle}>Distribuição por Categoria</Text>
-        <View style={styles.filterTabs}>
-          {(['ALL', 'INCOME', 'EXPENSE'] as const).map((type) => (
-            <TouchableOpacity
-              key={type}
-              style={[styles.filterTab, filterType === type && styles.filterTabActive]}
-              onPress={() => setFilterType(type)}
-            >
-              <Text style={[styles.filterTabText, filterType === type && styles.filterTabTextActive]}>
-                {type === 'ALL' ? 'Todos' : type === 'INCOME' ? 'Receitas' : 'Despesas'}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      </View>
-
-      {categoryAnalysis.length === 0 ? (
-        <Card style={styles.emptyCard}>
-          <Text style={styles.emptyText}>Nenhum registro para este filtro neste mês.</Text>
-        </Card>
-      ) : (
-        categoryAnalysis.map((cat) => (
-          <Card key={cat.id} style={styles.categoryAnalysisCard}>
-            <View style={styles.catHeader}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <View style={[styles.catBadge, { backgroundColor: cat.color }]}>
-                  <FontAwesome name={cat.icon as any} size={14} color={colors.white} />
-                </View>
-                <Text style={styles.catName}>{cat.name}</Text>
-              </View>
-              <Text style={styles.catAmount}>{formatBRL(cat.amount)}</Text>
+      {/* Modal: Definir Orçamento */}
+      <Modal visible={isBudgetModalVisible} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Definir Orçamento: {selectedCatForBudget?.name}</Text>
+              <TouchableOpacity onPress={() => setIsBudgetModalVisible(false)}>
+                <FontAwesome name="times" size={20} color={colors.textMuted} />
+              </TouchableOpacity>
             </View>
-            <View style={styles.progressBarBg}>
-              <View style={[styles.progressBarFill, { width: `${Math.min(100, cat.percentage)}%`, backgroundColor: cat.color }]} />
+
+            <Text style={styles.inputLabel}>Valor Planejado (R$) *</Text>
+            <TextInput
+              style={styles.modalInput}
+              placeholder="0,00"
+              placeholderTextColor={colors.textMuted}
+              keyboardType="numeric"
+              value={budgetInput}
+              onChangeText={(val) => setBudgetInput(formatMoneyInput(val))}
+            />
+
+            <View style={styles.modalButtonsRow}>
+              <TouchableOpacity style={styles.cancelButton} onPress={() => setIsBudgetModalVisible(false)}>
+                <Text style={styles.cancelButtonText}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.saveButton} onPress={handleSaveBudget}>
+                <Text style={styles.saveButtonText}>Salvar Orçamento</Text>
+              </TouchableOpacity>
             </View>
-            <Text style={styles.catPercent}>{cat.percentage.toFixed(1)}% do total</Text>
-          </Card>
-        ))
-      )}
-    </ScrollView>
+          </View>
+        </View>
+      </Modal>
+    </SafeAreaView>
   );
 }
 
@@ -421,10 +541,35 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.textPrimary,
   },
+  catBudgetInfo: {
+    fontSize: 11,
+    color: colors.textMuted,
+    marginTop: 1,
+  },
   catAmount: {
     fontSize: 13,
     fontWeight: '700',
     color: colors.textPrimary,
+  },
+  editBudgetLink: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.primary,
+  },
+  alertBadgeBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+    alignSelf: 'flex-start',
+    marginBottom: 6,
+  },
+  alertBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
   },
   progressBarBg: {
     height: 6,
@@ -449,5 +594,77 @@ const styles = StyleSheet.create({
   emptyText: {
     color: colors.textMuted,
     fontSize: 13,
+  },
+  // Modal
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: colors.overlay,
+    justifyContent: 'flex-end',
+  },
+  modalContent: {
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 20,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  modalTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  inputLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
+    marginBottom: 6,
+    marginTop: 10,
+  },
+  modalInput: {
+    backgroundColor: colors.surfaceElevated,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    color: colors.textPrimary,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+  },
+  modalButtonsRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 20,
+    marginBottom: 10,
+  },
+  cancelButton: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 8,
+    backgroundColor: colors.surfaceElevated,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  cancelButtonText: {
+    color: colors.textMuted,
+    fontWeight: '600',
+    fontSize: 14,
+  },
+  saveButton: {
+    flex: 2,
+    paddingVertical: 12,
+    borderRadius: 8,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+  },
+  saveButtonText: {
+    color: colors.white,
+    fontWeight: '700',
+    fontSize: 14,
   },
 });
