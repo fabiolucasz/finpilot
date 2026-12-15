@@ -14,7 +14,19 @@ import {
   writeBatch,
 } from '@react-native-firebase/firestore';
 
-export const firestore = getFirestore(getApp(), 'finpilot');
+let _firestoreInstance: any = null;
+export const getFirestoreDb = () => {
+  if (!_firestoreInstance) {
+    _firestoreInstance = getFirestore(getApp(), 'finpilot');
+  }
+  return _firestoreInstance;
+};
+
+export const firestore = new Proxy({} as any, {
+  get(_target, prop) {
+    return (getFirestoreDb() as any)[prop];
+  },
+});
 
 const currentUserId = (): string => {
   const uid = getAuth().currentUser?.uid;
@@ -93,20 +105,20 @@ const transactionFromDoc = (snapshot: any, accountNames: Map<string, string>, ca
 };
 
 const DEFAULT_CATEGORIES = [
-  { id: 'default_expense_food', name: 'Alimentação', icon: 'utensils', color: '#EF4444', type: 'expense' },
+  { id: 'default_expense_food', name: 'Alimentação', icon: 'cutlery', color: '#EF4444', type: 'expense' },
   { id: 'default_expense_home', name: 'Moradia', icon: 'home', color: '#F59E0B', type: 'expense' },
   { id: 'default_expense_transport', name: 'Transporte', icon: 'car', color: '#3B82F6', type: 'expense' },
   { id: 'default_expense_health', name: 'Saúde', icon: 'heart', color: '#10B981', type: 'expense' },
   { id: 'default_expense_education', name: 'Educação', icon: 'book', color: '#8B5CF6', type: 'expense' },
   { id: 'default_expense_leisure', name: 'Lazer', icon: 'film', color: '#EC4899', type: 'expense' },
-  { id: 'default_expense_subscriptions', name: 'Assinaturas', icon: 'refresh-cw', color: '#6366F1', type: 'expense' },
+  { id: 'default_expense_subscriptions', name: 'Assinaturas', icon: 'refresh', color: '#6366F1', type: 'expense' },
   { id: 'default_expense_shopping', name: 'Compras', icon: 'shopping-bag', color: '#14B8A6', type: 'expense' },
   { id: 'default_expense_taxes', name: 'Impostos', icon: 'file-text', color: '#6B7280', type: 'expense' },
-  { id: 'default_expense_investments', name: 'Investimentos', icon: 'trending-up', color: '#059669', type: 'expense' },
+  { id: 'default_expense_investments', name: 'Investimentos', icon: 'line-chart', color: '#059669', type: 'expense' },
   { id: 'default_income_salary', name: 'Salário', icon: 'briefcase', color: '#10B981', type: 'income' },
   { id: 'default_income_extra', name: 'Renda Extra', icon: 'plus-circle', color: '#34D399', type: 'income' },
-  { id: 'default_income_yield', name: 'Rendimentos', icon: 'dollar-sign', color: '#059669', type: 'income' },
-  { id: 'default_income_other', name: 'Outras Receitas', icon: 'arrow-down-circle', color: '#6EE7B7', type: 'income' },
+  { id: 'default_income_yield', name: 'Rendimentos', icon: 'dollar', color: '#059669', type: 'income' },
+  { id: 'default_income_other', name: 'Outras Receitas', icon: 'arrow-circle-down', color: '#6EE7B7', type: 'income' },
   { id: 'default_transfer', name: 'Transferência', icon: 'repeat', color: '#64748B', type: 'transfer' },
 ];
 
@@ -180,12 +192,67 @@ export async function ensureFirebaseUserProfile(user: {
   };
 }
 
-export async function listAccounts() {
-  const snapshot = await getDocs(userCollection('accounts'));
-  return snapshot.docs
+export async function listAccounts(year?: number, month?: number) {
+  const [accountSnapshot, transactionSnapshot, categoryDocs] = await Promise.all([
+    getDocs(userCollection('accounts')),
+    getDocs(userCollection('transactions')),
+    getDocs(userCollection('categories')),
+  ]);
+
+  const now = new Date();
+  const selectedYear = year ?? now.getFullYear();
+  const selectedMonth = month ?? now.getMonth() + 1;
+  const lastDayOfMonth = new Date(selectedYear, selectedMonth, 0).getDate();
+  const monthEndStr = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-${String(lastDayOfMonth).padStart(2, '0')}`;
+
+  const accountNames = new Map<string, string>(
+    accountSnapshot.docs.map((item: any) => [item.id, item.data().name] as [string, string]),
+  );
+  const categories = new Map<string, any>(
+    categoryDocs.docs.map((item: any) => [item.id, categoryFromDoc(item)] as [string, any]),
+  );
+
+  const allTransactions = transactionSnapshot.docs.map((item: any) =>
+    transactionFromDoc(item, accountNames, categories),
+  );
+
+  const rawAccounts = accountSnapshot.docs
     .map(accountFromDoc)
-    .filter((account) => account.is_active)
-    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+    .filter((account: any) => account.is_active)
+    .sort((a: any, b: any) => a.created_at.localeCompare(b.created_at));
+
+  return rawAccounts.map((account: any) => {
+    let effectiveBalance = account.balance_cents;
+
+    for (const tx of allTransactions) {
+      let delta = 0;
+      if (tx.type === 'income' && tx.account_id === account.id) {
+        delta = tx.amount_cents;
+      } else if (tx.type === 'expense' && tx.account_id === account.id) {
+        delta = -tx.amount_cents;
+      } else if (tx.type === 'transfer') {
+        if (tx.account_id === account.id) delta = -tx.amount_cents;
+        if (tx.destination_account_id === account.id) delta = tx.amount_cents;
+      }
+
+      if (delta === 0) continue;
+
+      if (tx.transaction_date > monthEndStr) {
+        if (tx.status === 'confirmed') {
+          effectiveBalance -= delta;
+        }
+      } else {
+        if (tx.status === 'pending') {
+          effectiveBalance += delta;
+        }
+      }
+    }
+
+    return {
+      ...account,
+      balance_cents: effectiveBalance,
+    };
+  });
 }
 
 export async function createAccount(input: {
@@ -424,7 +491,7 @@ export async function createTransaction(input: Record<string, any>) {
   const today = new Date().toISOString().slice(0, 10);
   const batch = writeBatch(firestore);
   const balanceChanges = new Map<string, number>();
-  const rootStatus = input.status ?? (isRecurring && baseDateString > today ? 'pending' : 'confirmed');
+  const rootStatus = input.status ?? (baseDateString > today ? 'pending' : 'confirmed');
 
   dates.forEach((occurrenceDate, index) => {
     const occurrenceId = index === 0 ? id : doc(userCollection('transactions')).id;
@@ -592,25 +659,31 @@ export async function deleteTransaction(id: string, scope: 'single' | 'future' |
 }
 
 export async function getDashboard(year?: number, month?: number) {
-  const [accounts, transactions] = await Promise.all([listAccounts(), listTransactions()]);
   const now = new Date();
   const selectedYear = year ?? now.getFullYear();
   const selectedMonth = month ?? now.getMonth() + 1;
   const monthKey = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}`;
   const previousDate = new Date(selectedYear, selectedMonth - 2, 1);
   const previousMonthKey = `${previousDate.getFullYear()}-${String(previousDate.getMonth() + 1).padStart(2, '0')}`;
-  const confirmed = transactions.filter((transaction) => transaction.status === 'confirmed');
-  const current = confirmed.filter((transaction) => transaction.transaction_date.startsWith(monthKey));
-  const previous = confirmed.filter((transaction) => transaction.transaction_date.startsWith(previousMonthKey));
+
+  const [accounts, transactions] = await Promise.all([
+    listAccounts(selectedYear, selectedMonth),
+    listTransactions(),
+  ]);
+
+  const current = transactions.filter((transaction: any) => transaction.transaction_date.startsWith(monthKey));
+  const previous = transactions.filter((transaction: any) => transaction.transaction_date.startsWith(previousMonthKey));
+
   const sumType = (items: typeof transactions, type: string) =>
-    items.filter((transaction) => transaction.type === type)
-      .reduce((sum, transaction) => sum + transaction.amount_cents, 0);
+    items.filter((transaction: any) => transaction.type === type)
+      .reduce((sum: number, transaction: any) => sum + transaction.amount_cents, 0);
   const income = sumType(current, 'income');
   const expense = sumType(current, 'expense');
   const previousIncome = sumType(previous, 'income');
   const previousExpense = sumType(previous, 'expense');
   const percentChange = (value: number, previousValue: number) =>
     previousValue === 0 ? null : ((value - previousValue) / previousValue) * 100;
+
   const expensesByCategory = new Map<string, { name: string; icon: string; color: string; amount: number }>();
   for (const transaction of current) {
     if (transaction.type !== 'expense') continue;
@@ -635,8 +708,10 @@ export async function getDashboard(year?: number, month?: number) {
     }))
     .sort((a, b) => b.amount_cents - a.amount_cents);
 
+  const totalBalanceCents = accounts.reduce((sum: number, account: any) => sum + account.balance_cents, 0);
+
   return {
-    total_balance_cents: accounts.reduce((sum, account) => sum + account.balance_cents, 0),
+    total_balance_cents: totalBalanceCents,
     month_income_cents: income,
     month_expense_cents: expense,
     month_net_cents: income - expense,
@@ -650,9 +725,9 @@ export async function getDashboard(year?: number, month?: number) {
     },
     spending_by_category: spendingByCategory,
     recent_transactions: [...current]
-      .sort((a, b) => b.transaction_date.localeCompare(a.transaction_date))
+      .sort((a: any, b: any) => b.transaction_date.localeCompare(a.transaction_date))
       .slice(0, 10)
-      .map((transaction) => ({
+      .map((transaction: any) => ({
         id: transaction.id,
         description: transaction.description,
         amount_cents: transaction.amount_cents,

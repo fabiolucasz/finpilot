@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, KeyboardAvoidingView, Platform, TouchableOpacity } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { FontAwesome } from '@expo/vector-icons';
 import { useAuth } from '../../src/contexts/AuthContext';
@@ -62,70 +63,72 @@ export default function LoginScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-    >
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        <View style={styles.content}>
-          <Text style={styles.title}>FinPilot</Text>
-          <Text style={styles.subtitle}>Faça login para continuar</Text>
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+        <ScrollView contentContainerStyle={styles.scrollContent}>
+          <View style={styles.content}>
+            <Text style={styles.title}>FinPilot</Text>
+            <Text style={styles.subtitle}>Faça login para continuar</Text>
 
-          <Input
-            label="Email"
-            placeholder="seu@email.com"
-            value={email}
-            onChangeText={setEmail}
-            keyboardType="email-address"
-            autoCapitalize="none"
-          />
+            <Input
+              label="Email"
+              placeholder="seu@email.com"
+              value={email}
+              onChangeText={setEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+            />
 
-          <Input
-            label="Senha"
-            placeholder="••••••••"
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-          />
+            <Input
+              label="Senha"
+              placeholder="••••••••"
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+            />
 
-          <TouchableOpacity onPress={handleResetPassword}>
-            <Text style={styles.resetLink}>Esqueci minha senha</Text>
-          </TouchableOpacity>
+            <TouchableOpacity onPress={handleResetPassword}>
+              <Text style={styles.resetLink}>Esqueci minha senha</Text>
+            </TouchableOpacity>
 
-          {notice && <Text style={styles.notice}>{notice}</Text>}
-          {error && <Text style={styles.error}>{error}</Text>}
+            {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+            {error ? <Text style={styles.error}>{error}</Text> : null}
 
-          <Button
-            title="Entrar"
-            onPress={handleLogin}
-            loading={loading}
-            style={styles.button}
-          />
+            <Button
+              title="Entrar"
+              onPress={handleLogin}
+              loading={loading}
+              style={styles.button}
+            />
 
-          <TouchableOpacity
-            style={[styles.googleButton, googleLoading && styles.googleButtonDisabled]}
-            onPress={handleGoogleLogin}
-            disabled={googleLoading}
-          >
-            {googleLoading ? (
-              <Text style={styles.googleButtonText}>Carregando...</Text>
-            ) : (
-              <>
-                <FontAwesome name="google" size={20} color={colors.textPrimary} />
-                <Text style={styles.googleButtonText}>Entrar com Google</Text>
-              </>
-            )}
-          </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.googleButton, googleLoading && styles.googleButtonDisabled]}
+              onPress={handleGoogleLogin}
+              disabled={googleLoading}
+            >
+              {googleLoading ? (
+                <Text style={styles.googleButtonText}>Carregando...</Text>
+              ) : (
+                <>
+                  <FontAwesome name="google" size={20} color={colors.textPrimary} />
+                  <Text style={styles.googleButtonText}>Entrar com Google</Text>
+                </>
+              )}
+            </TouchableOpacity>
 
-          <Text style={styles.registerText}>
-            Não tem uma conta?{' '}
-            <Text style={styles.registerLink} onPress={() => router.push('/(auth)/register')}>
-              Cadastre-se
+            <Text style={styles.registerText}>
+              Não tem uma conta?{' '}
+              <Text style={styles.registerLink} onPress={() => router.push('/(auth)/register')}>
+                Cadastre-se
+              </Text>
             </Text>
-          </Text>
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
@@ -179,23 +182,26 @@ const styles = StyleSheet.create({
   },
   resetLink: {
     color: colors.primary,
-    textAlign: "right",
     marginTop: 8,
+    marginBottom: 16,
+    fontSize: 14,
+    fontWeight: '500',
   },
   notice: {
-    color: colors.income,
-    marginTop: 12,
-    textAlign: "center",
+    color: colors.info,
+    marginBottom: 12,
+    fontSize: 14,
   },
   error: {
     color: colors.expense,
-    marginBottom: 16,
-    textAlign: 'center',
+    marginBottom: 12,
+    fontSize: 14,
   },
   registerText: {
-    textAlign: 'center',
-    marginTop: 24,
     color: colors.textMuted,
+    textAlign: 'center',
+    marginTop: 32,
+    fontSize: 14,
   },
   registerLink: {
     color: colors.primary,

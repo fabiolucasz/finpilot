@@ -12,7 +12,9 @@ import {
   TextInput,
   Alert,
   Platform,
+  KeyboardAvoidingView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome } from '@expo/vector-icons';
 import {
   useTransactions,
@@ -594,7 +596,7 @@ export default function TransactionsScreen() {
   }
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
         {/* Top Header with title and buttons */}
         <View style={styles.header}>
@@ -1105,7 +1107,7 @@ export default function TransactionsScreen() {
                 onChangeText={setTxNotes}
               />
 
-              {formError && <Text style={styles.errorBanner}>{formError}</Text>}
+              {formError ? <Text style={styles.errorBanner}>{formError}</Text> : null}
 
               <View style={styles.modalButtonsRow}>
                 <TouchableOpacity
@@ -1273,7 +1275,7 @@ export default function TransactionsScreen() {
                 ))}
               </View>
 
-              {catError && <Text style={styles.errorBanner}>{catError}</Text>}
+              {catError ? <Text style={styles.errorBanner}>{catError}</Text> : null}
 
               <View style={styles.modalButtonsRow}>
                 <TouchableOpacity
@@ -1457,7 +1459,7 @@ export default function TransactionsScreen() {
           </View>
         </View>
       </Modal>
-    </View>
+    </SafeAreaView>
   );
 }
 
