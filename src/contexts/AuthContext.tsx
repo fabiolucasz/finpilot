@@ -72,7 +72,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     } else {
       void import('@react-native-firebase/auth').then(({ getAuth, onAuthStateChanged }) => {
         if (!mounted) return;
-        unsubscribe = onAuthStateChanged(getAuth(), async (firebaseUser) => {
+        unsubscribe = onAuthStateChanged(getAuth(), async (firebaseUser: any) => {
           if (!firebaseUser) {
             if (mounted) setState({ ...emptyState, loading: false });
             return;

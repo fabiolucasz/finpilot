@@ -1,42 +1,98 @@
-import { getAuth } from '@react-native-firebase/auth';
-import { getApp } from '@react-native-firebase/app';
-import {
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  getDocs,
-  getFirestore,
-  increment,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  writeBatch,
-} from '@react-native-firebase/firestore';
+// src/firebase/firestore.ts
+/* eslint-disable @typescript-eslint/no-var-requires */
 
-let _firestoreInstance: any = null;
-export const getFirestoreDb = () => {
-  if (!_firestoreInstance) {
-    _firestoreInstance = getFirestore(getApp(), 'finpilot');
+const getAuth = () => {
+  try {
+    const authModule = require('@react-native-firebase/auth');
+    const fn = typeof authModule === 'function' ? authModule : (authModule.default || authModule.auth);
+    if (typeof fn === 'function') {
+      return fn();
+    }
+    return authModule;
+  } catch (e) {
+    console.error('Failed to load @react-native-firebase/auth:', e);
+    throw e;
   }
-  return _firestoreInstance;
+};
+
+const getDb = () => {
+  try {
+    const firestoreModule = require('@react-native-firebase/firestore');
+    if (typeof firestoreModule === 'function') return firestoreModule();
+    if (firestoreModule.default && typeof firestoreModule.default === 'function') return firestoreModule.default();
+    if (firestoreModule.firestore && typeof firestoreModule.firestore === 'function') return firestoreModule.firestore();
+    return firestoreModule;
+  } catch (e) {
+    console.error('Failed to load @react-native-firebase/firestore:', e);
+    throw e;
+  }
 };
 
 export const firestore = new Proxy({} as any, {
   get(_target, prop) {
-    return (getFirestoreDb() as any)[prop];
+    const db = getDb();
+    return db ? db[prop] : undefined;
   },
 });
 
 const currentUserId = (): string => {
-  const uid = getAuth().currentUser?.uid;
+  const authInstance = getAuth();
+  const uid = authInstance?.currentUser?.uid;
   if (!uid) throw new Error('Faça login para acessar seus dados.');
   return uid;
 };
 
-const userCollection = (name: string) => collection(firestore, 'users', currentUserId(), name);
-const userDocument = (collectionName: string, id: string) =>
-  doc(firestore, 'users', currentUserId(), collectionName, id);
+const userCollection = (name: string) => {
+  const db = getDb();
+  if (!db || typeof db.collection !== 'function') throw new Error('Firestore DB não inicializado corretamente.');
+  return db.collection('users').doc(currentUserId()).collection(name);
+};
+
+const userDocument = (collectionName: string, id: string) => {
+  return userCollection(collectionName).doc(id);
+};
+
+const getDocs = async (collRef: any) => collRef.get();
+const getDoc = async (docRef: any) => docRef.get();
+const setDoc = async (docRef: any, data: any, options?: any) => docRef.set(data, options);
+const updateDoc = async (docRef: any, data: any) => docRef.update(data);
+const deleteDoc = async (docRef: any) => docRef.delete();
+const writeBatch = () => {
+  const db = getDb();
+  if (!db || typeof db.batch !== 'function') throw new Error('Firestore DB não inicializado corretamente.');
+  return db.batch();
+};
+const doc = (collRef: any, id?: string) => (id ? collRef.doc(id) : collRef.doc());
+
+const getFieldValue = () => {
+  try {
+    const mod = require('@react-native-firebase/firestore');
+    if (mod?.FieldValue) return mod.FieldValue;
+    if (mod?.default?.FieldValue) return mod.default.FieldValue;
+    const db = getDb();
+    return db?.FieldValue;
+  } catch {
+    return null;
+  }
+};
+
+const increment = (n: number) => {
+  try {
+    const fv = getFieldValue();
+    return fv ? fv.increment(n) : n;
+  } catch {
+    return n;
+  }
+};
+
+const serverTimestamp = () => {
+  try {
+    const fv = getFieldValue();
+    return fv ? fv.serverTimestamp() : new Date();
+  } catch {
+    return new Date();
+  }
+};
 
 const toDateString = (value: any): string | null => {
   if (!value) return null;
@@ -45,7 +101,7 @@ const toDateString = (value: any): string | null => {
 };
 
 const accountFromDoc = (snapshot: any) => {
-  const data = snapshot.data();
+  const data = snapshot.data() || {};
   return {
     id: snapshot.id,
     name: data.name,
@@ -60,7 +116,7 @@ const accountFromDoc = (snapshot: any) => {
 };
 
 const categoryFromDoc = (snapshot: any) => {
-  const data = snapshot.data();
+  const data = snapshot.data() || {};
   return {
     id: snapshot.id,
     name: data.name,
@@ -72,27 +128,28 @@ const categoryFromDoc = (snapshot: any) => {
   };
 };
 
-const transactionFromDoc = (snapshot: any, accountNames: Map<string, string>, categories: Map<string, any>) => {
-  const data = snapshot.data();
-  const category = data.categoryId ? categories.get(data.categoryId) : undefined;
+const transactionFromDoc = (
+  snapshot: any,
+  accountNames: Map<string, string>,
+  categories: Map<string, any>,
+) => {
+  const data = snapshot.data() || {};
+  const category = data.categoryId ? categories.get(data.categoryId) : null;
   return {
     id: snapshot.id,
-    user_id: data.userId,
     account_id: data.accountId,
     destination_account_id: data.destinationAccountId ?? null,
-    category_id: data.categoryId ?? null,
-    category_name: category?.name ?? null,
-    category_icon: category?.icon ?? null,
-    category_color: category?.color ?? null,
-    account_name: accountNames.get(data.accountId) ?? null,
+    description: data.description,
     amount_cents: data.amountCents,
     type: data.type,
-    description: data.description,
-    transaction_date: toDateString(data.transactionDate) ?? '',
+    transaction_date: toDateString(data.transactionDate) ?? new Date().toISOString().slice(0, 10),
     settlement_date: toDateString(data.settlementDate),
     status: data.status,
-    origin: data.origin,
-    external_id: data.externalId ?? null,
+    category_id: data.categoryId ?? null,
+    category_name: category?.name ?? data.categoryName ?? null,
+    category_icon: category?.icon ?? data.categoryIcon ?? null,
+    category_color: category?.color ?? data.categoryColor ?? null,
+    account_name: accountNames.get(data.accountId) ?? 'Conta',
     notes: data.notes ?? null,
     recurrence_type: data.recurrenceType ?? null,
     recurrence_interval: data.recurrenceInterval ?? null,
@@ -129,130 +186,103 @@ export async function ensureFirebaseUserProfile(user: {
   emailVerified: boolean;
 }) {
   if (!user.email) throw new Error('A conta Firebase precisa ter um e-mail.');
-  const profileRef = doc(firestore, 'users', user.uid);
-  const profileSnapshot = await getDoc(profileRef);
+  const db = getDb();
+  if (!db || typeof db.collection !== 'function') throw new Error('Firestore não inicializado.');
 
-  if (!profileSnapshot.exists()) {
-    await setDoc(profileRef, {
-      uid: user.uid,
+  const profileRef = db.collection('users').doc(user.uid);
+  let profileSnapshot: any = null;
+  try {
+    if (typeof profileRef.get === 'function') {
+      profileSnapshot = await profileRef.get();
+    }
+  } catch (e) {
+    console.error('Error fetching profile snapshot:', e);
+  }
+
+  if (!profileSnapshot || !profileSnapshot.exists) {
+    const batch = db.batch();
+    batch.set(profileRef, {
+      id: user.uid,
       email: user.email.toLowerCase(),
-      fullName: user.displayName || user.email,
-      isActive: true,
-      isVerified: user.emailVerified,
+      fullName: user.displayName || user.email.split('@')[0],
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-  }
 
-  const categoriesRef = collection(firestore, 'users', user.uid, 'categories');
-  const accountsRef = collection(firestore, 'users', user.uid, 'accounts');
-  const [categories, accounts] = await Promise.all([getDocs(categoriesRef), getDocs(accountsRef)]);
-  const batch = writeBatch(firestore);
-  let hasInitializationWrites = false;
-
-  if (categories.empty) {
-    for (const category of DEFAULT_CATEGORIES) {
-      batch.set(doc(firestore, 'users', user.uid, 'categories', category.id), {
-        ...category,
+    for (const cat of DEFAULT_CATEGORIES) {
+      batch.set(db.collection('users').doc(user.uid).collection('categories').doc(cat.id), {
+        id: cat.id,
         userId: user.uid,
         parentId: null,
+        name: cat.name,
+        icon: cat.icon,
+        color: cat.color,
+        type: cat.type,
         isSystemDefault: true,
         createdAt: serverTimestamp(),
       });
-      hasInitializationWrites = true;
     }
+
+    await batch.commit();
   }
 
-  if (accounts.empty) {
-    batch.set(doc(firestore, 'users', user.uid, 'accounts', 'default_wallet'), {
-      id: 'default_wallet',
-      userId: user.uid,
-      name: 'Carteira',
-      accountType: 'cash_wallet',
-      balanceCents: 0,
-      currency: 'BRL',
-      color: '#0066FF',
-      isManual: true,
-      isActive: true,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    hasInitializationWrites = true;
-  }
-
-  if (hasInitializationWrites) await batch.commit();
-
-  const savedProfile = (await getDoc(profileRef)).data();
+  const updatedProfile = await profileRef.get();
+  const data = updatedProfile.data() || {};
   return {
     id: user.uid,
-    email: savedProfile?.email ?? user.email,
-    full_name: savedProfile?.fullName ?? user.displayName ?? user.email,
-    is_active: savedProfile?.isActive ?? true,
-    is_verified: savedProfile?.isVerified ?? user.emailVerified,
+    email: data.email || user.email,
+    full_name: data.fullName || user.displayName || user.email.split('@')[0],
+    created_at: toDateString(data.createdAt) ?? new Date().toISOString(),
   };
 }
 
-export async function listAccounts(year?: number, month?: number) {
-  const [accountSnapshot, transactionSnapshot, categoryDocs] = await Promise.all([
+export async function listAccounts() {
+  const [accountSnapshot, transactionSnapshot] = await Promise.all([
     getDocs(userCollection('accounts')),
     getDocs(userCollection('transactions')),
-    getDocs(userCollection('categories')),
   ]);
 
   const now = new Date();
-  const selectedYear = year ?? now.getFullYear();
-  const selectedMonth = month ?? now.getMonth() + 1;
-  const lastDayOfMonth = new Date(selectedYear, selectedMonth, 0).getDate();
-  const monthEndStr = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-${String(lastDayOfMonth).padStart(2, '0')}`;
+  const todayDateString = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
-  const accountNames = new Map<string, string>(
-    accountSnapshot.docs.map((item: any) => [item.id, item.data().name] as [string, string]),
-  );
-  const categories = new Map<string, any>(
-    categoryDocs.docs.map((item: any) => [item.id, categoryFromDoc(item)] as [string, any]),
-  );
+  const cumulativeDeltas = new Map<string, number>();
 
-  const allTransactions = transactionSnapshot.docs.map((item: any) =>
-    transactionFromDoc(item, accountNames, categories),
-  );
+  for (const docSnapshot of transactionSnapshot.docs) {
+    const tx = docSnapshot.data() || {};
+    const txDateStr = toDateString(tx.transactionDate) ?? '';
+    const isPastOrToday = txDateStr !== '' && txDateStr <= todayDateString;
+    const isConfirmed = tx.status === 'confirmed';
 
-  const rawAccounts = accountSnapshot.docs
-    .map(accountFromDoc)
-    .filter((account: any) => account.is_active)
-    .sort((a: any, b: any) => a.created_at.localeCompare(b.created_at));
+    if (isPastOrToday || isConfirmed) {
+      const amount = (tx.amountCents as number) ?? 0;
+      const accountId = tx.accountId as string;
+      const destinationId = tx.destinationAccountId as string | null | undefined;
+      const type = tx.type as string;
 
-  return rawAccounts.map((account: any) => {
-    let effectiveBalance = account.balance_cents;
-
-    for (const tx of allTransactions) {
-      let delta = 0;
-      if (tx.type === 'income' && tx.account_id === account.id) {
-        delta = tx.amount_cents;
-      } else if (tx.type === 'expense' && tx.account_id === account.id) {
-        delta = -tx.amount_cents;
-      } else if (tx.type === 'transfer') {
-        if (tx.account_id === account.id) delta = -tx.amount_cents;
-        if (tx.destination_account_id === account.id) delta = tx.amount_cents;
-      }
-
-      if (delta === 0) continue;
-
-      if (tx.transaction_date > monthEndStr) {
-        if (tx.status === 'confirmed') {
-          effectiveBalance -= delta;
-        }
-      } else {
-        if (tx.status === 'pending') {
-          effectiveBalance += delta;
+      if (type === 'income') {
+        cumulativeDeltas.set(accountId, (cumulativeDeltas.get(accountId) ?? 0) + amount);
+      } else if (type === 'expense') {
+        cumulativeDeltas.set(accountId, (cumulativeDeltas.get(accountId) ?? 0) - amount);
+      } else if (type === 'transfer') {
+        cumulativeDeltas.set(accountId, (cumulativeDeltas.get(accountId) ?? 0) - amount);
+        if (destinationId) {
+          cumulativeDeltas.set(destinationId, (cumulativeDeltas.get(destinationId) ?? 0) + amount);
         }
       }
     }
+  }
 
-    return {
-      ...account,
-      balance_cents: effectiveBalance,
-    };
-  });
+  return accountSnapshot.docs
+    .map(accountFromDoc)
+    .filter((account: any) => account.is_active)
+    .map((account: any) => {
+      const initial = (account as any).initial_balance_cents ?? account.balance_cents;
+      const delta = cumulativeDeltas.get(account.id) ?? 0;
+      return {
+        ...account,
+        balance_cents: initial + delta,
+      };
+    });
 }
 
 export async function createAccount(input: {
@@ -262,35 +292,44 @@ export async function createAccount(input: {
   currency?: string;
   color?: string;
 }) {
-  const id = doc(userCollection('accounts')).id;
-  const uid = currentUserId();
-  await setDoc(userDocument('accounts', id), {
+  const accountRef = doc(userCollection('accounts'));
+  const id = accountRef.id;
+  const data = {
     id,
-    userId: uid,
+    userId: currentUserId(),
     name: input.name.trim(),
     accountType: input.account_type,
     balanceCents: input.initial_balance_cents,
+    initialBalanceCents: input.initial_balance_cents,
     currency: input.currency ?? 'BRL',
-    color: input.color ?? '#0066FF',
+    color: input.color ?? null,
     isManual: true,
     isActive: true,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
-  });
-  return { id, ...input, balance_cents: input.initial_balance_cents, is_active: true };
+  };
+
+  await setDoc(accountRef, data);
+  return accountFromDoc({ id, data: () => data });
 }
 
-export async function updateAccount(id: string, input: {
+export async function updateAccount(id: string, patchInput: {
   name?: string;
   account_type?: string;
   color?: string;
   balance_cents?: number;
 }) {
-  const patch: Record<string, unknown> = { updatedAt: serverTimestamp() };
-  if (typeof input.name === 'string') patch.name = input.name.trim();
-  if (typeof input.account_type === 'string') patch.accountType = input.account_type;
-  if (typeof input.color === 'string') patch.color = input.color;
-  if (typeof input.balance_cents === 'number') patch.balanceCents = input.balance_cents;
+  const patch: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (typeof patchInput.name === 'string') patch.name = patchInput.name.trim();
+  if (typeof patchInput.account_type === 'string') patch.accountType = patchInput.account_type;
+  if (typeof patchInput.color === 'string') patch.color = patchInput.color;
+  if (typeof patchInput.balance_cents === 'number') {
+    patch.balanceCents = patchInput.balance_cents;
+    patch.initialBalanceCents = patchInput.balance_cents;
+  }
+
   await updateDoc(userDocument('accounts', id), patch);
 }
 
@@ -305,8 +344,8 @@ export async function listCategories(type?: string) {
   const snapshot = await getDocs(userCollection('categories'));
   return snapshot.docs
     .map(categoryFromDoc)
-    .filter((category) => !type || category.type === type)
-    .sort((a, b) => Number(b.is_system_default) - Number(a.is_system_default) || a.name.localeCompare(b.name));
+    .filter((category: any) => !type || category.type === type)
+    .sort((a: any, b: any) => Number(b.is_system_default) - Number(a.is_system_default) || a.name.localeCompare(b.name));
 }
 
 export async function createCategory(input: {
@@ -316,8 +355,9 @@ export async function createCategory(input: {
   type: string;
   parent_id?: string;
 }) {
-  const id = doc(userCollection('categories')).id;
-  await setDoc(userDocument('categories', id), {
+  const categoryRef = doc(userCollection('categories'));
+  const id = categoryRef.id;
+  await setDoc(categoryRef, {
     id,
     userId: currentUserId(),
     parentId: input.parent_id ?? null,
@@ -360,15 +400,19 @@ export async function listTransactions(filters?: {
     getDocs(userCollection('accounts')),
     getDocs(userCollection('categories')),
   ]);
-  const accountNames = new Map(accountSnapshot.docs.map((item) => [item.id, item.data().name]));
-  const categories = new Map(categorySnapshot.docs.map((item) => [item.id, categoryFromDoc(item)]));
+  const accountNames = new Map<string, string>(
+    accountSnapshot.docs.map((item: any) => [item.id, item.data()?.name ?? '']),
+  );
+  const categories = new Map<string, any>(
+    categorySnapshot.docs.map((item: any) => [item.id, categoryFromDoc(item)]),
+  );
   return transactionSnapshot.docs
-    .map((item) => transactionFromDoc(item, accountNames, categories))
-    .filter((item) => !filters?.startDate || item.transaction_date >= filters.startDate)
-    .filter((item) => !filters?.endDate || item.transaction_date <= filters.endDate)
-    .filter((item) => !filters?.categoryId || item.category_id === filters.categoryId)
-    .filter((item) => !filters?.type || item.type === filters.type)
-    .sort((a, b) => b.transaction_date.localeCompare(a.transaction_date));
+    .map((item: any) => transactionFromDoc(item, accountNames, categories))
+    .filter((item: any) => !filters?.startDate || item.transaction_date >= filters.startDate)
+    .filter((item: any) => !filters?.endDate || item.transaction_date <= filters.endDate)
+    .filter((item: any) => !filters?.categoryId || item.category_id === filters.categoryId)
+    .filter((item: any) => !filters?.type || item.type === filters.type)
+    .sort((a: any, b: any) => b.transaction_date.localeCompare(a.transaction_date));
 }
 
 function balanceDelta(transaction: Record<string, any>) {
@@ -378,222 +422,181 @@ function balanceDelta(transaction: Record<string, any>) {
   const accountId = transaction.account_id as string;
   const destinationId = transaction.destination_account_id as string | null | undefined;
   if (transaction.type === 'income') deltas.set(accountId, amount);
-  if (transaction.type === 'expense') deltas.set(accountId, -amount);
-  if (transaction.type === 'transfer') {
+  else if (transaction.type === 'expense') deltas.set(accountId, -amount);
+  else if (transaction.type === 'transfer') {
     deltas.set(accountId, -amount);
     if (destinationId) deltas.set(destinationId, amount);
   }
   return deltas;
 }
 
-function transactionPayload(id: string, input: Record<string, any>, uid: string, createdAt: unknown) {
-  const asTimestamp = (value?: string | null) => value ? new Date(value.length === 10 ? `${value}T00:00:00.000Z` : value) : null;
-  return {
-    id,
-    userId: uid,
-    accountId: input.account_id,
-    destinationAccountId: input.destination_account_id ?? null,
-    categoryId: input.category_id ?? null,
-    amountCents: input.amount_cents,
-    type: input.type,
-    description: String(input.description).trim(),
-    transactionDate: asTimestamp(input.transaction_date ?? new Date().toISOString()),
-    settlementDate: asTimestamp(input.settlement_date),
-    status: input.status ?? 'confirmed',
-    origin: input.origin ?? 'manual',
-    externalId: input.external_id ?? null,
-    notes: input.notes ?? null,
-    recurrenceType: input.recurrence_type ?? null,
-    recurrenceInterval: input.recurrence_interval ?? null,
-    recurrenceCount: input.recurrence_count ?? null,
-    recurrenceEndDate: asTimestamp(input.recurrence_end_date),
-    parentTransactionId: input.parent_transaction_id ?? null,
-    installmentNumber: input.installment_number ?? null,
-    totalInstallments: input.total_installments ?? null,
-    createdAt,
-    updatedAt: serverTimestamp(),
-  };
-}
-
-async function ensureDefaultAccount(): Promise<string> {
+export async function createTransaction(input: {
+  account_id?: string;
+  destination_account_id?: string;
+  category_id?: string;
+  amount_cents: number;
+  type: 'income' | 'expense' | 'transfer';
+  description: string;
+  transaction_date?: string;
+  notes?: string;
+  recurrence_type?: string;
+  recurrence_interval?: number;
+  recurrence_count?: number;
+  recurrence_end_date?: string;
+  installment_number?: number;
+  total_installments?: number;
+}) {
   const accounts = await listAccounts();
-  if (accounts.length > 0) return accounts[0].id;
-  const account = await createAccount({
-    name: 'Carteira',
-    account_type: 'cash_wallet',
-    initial_balance_cents: 0,
-  });
-  return account.id;
-}
+  const primaryAccountId = input.account_id ?? accounts[0]?.id;
+  if (!primaryAccountId) throw new Error('Crie uma conta primeiro para registrar um lançamento.');
 
-const MAX_RECURRING_OCCURRENCES = 498;
+  const txDate = input.transaction_date ?? new Date().toISOString().slice(0, 10);
+  const todayStr = new Date().toISOString().slice(0, 10);
 
-function dateString(date: Date) {
-  return date.getUTCFullYear() + '-' + String(date.getUTCMonth() + 1).padStart(2, '0') + '-' + String(date.getUTCDate()).padStart(2, '0');
-}
+  const isInstallments = input.recurrence_type === 'installments' && (input.total_installments ?? 0) > 1;
+  const count = isInstallments ? input.total_installments! : input.recurrence_count ?? 1;
 
-function recurringDate(baseDate: Date, type: string, interval: number, index: number) {
-  const date = new Date(baseDate);
-  const step = interval * index;
-  if (type === 'daily') {
-    date.setUTCDate(date.getUTCDate() + step);
-  } else if (type === 'weekly') {
-    date.setUTCDate(date.getUTCDate() + step * 7);
-  } else if (type === 'yearly') {
-    const targetYear = date.getUTCFullYear() + step;
-    const month = date.getUTCMonth();
-    const day = date.getUTCDate();
-    const lastDay = new Date(Date.UTC(targetYear, month + 1, 0)).getUTCDate();
-    date.setUTCFullYear(targetYear, month, Math.min(day, lastDay));
-  } else {
-    const targetMonthIndex = date.getUTCMonth() + step;
-    const targetYear = date.getUTCFullYear() + Math.floor(targetMonthIndex / 12);
-    const targetMonth = targetMonthIndex % 12;
-    const day = date.getUTCDate();
-    const lastDay = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
-    date.setUTCFullYear(targetYear, targetMonth, Math.min(day, lastDay));
-  }
-  return dateString(date);
-}
+  const baseDate = new Date(`${txDate}T12:00:00`);
+  const batch = writeBatch();
 
-function recurrenceDates(input: Record<string, any>, baseDateString: string) {
-  const type = input.recurrence_type as string | undefined;
-  if (!type) return [baseDateString];
+  let rootId = '';
+  const createdTransactions: any[] = [];
 
-  const count = Number(type === 'installments' ? input.total_installments : input.recurrence_count);
-  if (!Number.isInteger(count) || count < 2) {
-    throw new Error('Informe pelo menos duas ocorrências para a repetição.');
-  }
-  if (count > MAX_RECURRING_OCCURRENCES) {
-    throw new Error('A repetição pode ter no máximo ' + MAX_RECURRING_OCCURRENCES + ' ocorrências por vez.');
-  }
+  for (let i = 0; i < count; i++) {
+    const occurrenceDate = new Date(baseDate);
 
-  const interval = Math.max(1, Number(input.recurrence_interval) || 1);
-  const baseDate = new Date(baseDateString + 'T12:00:00.000Z');
-  const endDate = input.recurrence_end_date ? String(input.recurrence_end_date).slice(0, 10) : null;
-  const dates: string[] = [];
-  for (let index = 0; index < count; index += 1) {
-    const occurrenceDate = index === 0 ? baseDateString : recurringDate(baseDate, type, interval, index);
-    if (endDate && occurrenceDate > endDate) break;
-    dates.push(occurrenceDate);
-  }
-  if (dates.length < 2) throw new Error('A data final precisa permitir pelo menos duas ocorrências.');
-  return dates;
-}
+    if (input.recurrence_type === 'daily') {
+      occurrenceDate.setDate(baseDate.getDate() + i * (input.recurrence_interval ?? 1));
+    } else if (input.recurrence_type === 'weekly') {
+      occurrenceDate.setDate(baseDate.getDate() + i * 7 * (input.recurrence_interval ?? 1));
+    } else if (input.recurrence_type === 'yearly') {
+      occurrenceDate.setFullYear(baseDate.getFullYear() + i * (input.recurrence_interval ?? 1));
+    } else if (input.recurrence_type === 'monthly' || isInstallments) {
+      occurrenceDate.setMonth(baseDate.getMonth() + i * (input.recurrence_interval ?? 1));
+    }
 
-export async function createTransaction(input: Record<string, any>) {
-  const uid = currentUserId();
-  const accountId = input.account_id ?? await ensureDefaultAccount();
-  const id = doc(userCollection('transactions')).id;
-  const baseDateString = String(input.transaction_date ?? new Date().toISOString()).slice(0, 10);
-  const dates = recurrenceDates(input, baseDateString);
-  const isRecurring = Boolean(input.recurrence_type);
-  const today = new Date().toISOString().slice(0, 10);
-  const batch = writeBatch(firestore);
-  const balanceChanges = new Map<string, number>();
-  const rootStatus = input.status ?? (baseDateString > today ? 'pending' : 'confirmed');
+    const occurrenceDateStr = occurrenceDate.toISOString().slice(0, 10);
+    const occurrenceStatus = occurrenceDateStr > todayStr ? 'pending' : 'confirmed';
 
-  dates.forEach((occurrenceDate, index) => {
-    const occurrenceId = index === 0 ? id : doc(userCollection('transactions')).id;
-    const status = index === 0
-      ? rootStatus
-      : (occurrenceDate <= today ? (input.status ?? 'confirmed') : 'pending');
-    const occurrenceInput = {
-      ...input,
-      account_id: accountId,
-      transaction_date: occurrenceDate,
-      status,
-      parent_transaction_id: index === 0 ? (input.parent_transaction_id ?? null) : id,
-      installment_number: input.recurrence_type === 'installments' ? index + 1 : input.installment_number,
-      total_installments: input.recurrence_type === 'installments' ? dates.length : input.total_installments,
+    const txRef = doc(userCollection('transactions'));
+    const txId = txRef.id;
+    if (i === 0) rootId = txId;
+
+    const txData: Record<string, unknown> = {
+      id: txId,
+      userId: currentUserId(),
+      accountId: primaryAccountId,
+      destinationAccountId: input.type === 'transfer' ? input.destination_account_id ?? null : null,
+      categoryId: input.type === 'transfer' ? null : input.category_id ?? null,
+      amountCents: input.amount_cents,
+      type: input.type,
+      description: isInstallments ? `${input.description.trim()} (${i + 1}/${count})` : input.description.trim(),
+      transactionDate: occurrenceDate,
+      settlementDate: occurrenceStatus === 'confirmed' ? occurrenceDate : null,
+      status: occurrenceStatus,
+      notes: input.notes?.trim() ?? null,
+      recurrenceType: input.recurrence_type && input.recurrence_type !== 'none' ? input.recurrence_type : null,
+      recurrenceInterval: input.recurrence_interval ?? null,
+      recurrenceCount: count,
+      recurrenceEndDate: input.recurrence_end_date ? new Date(`${input.recurrence_end_date}T12:00:00`) : null,
+      parentTransactionId: i === 0 ? null : rootId,
+      installmentNumber: isInstallments ? i + 1 : null,
+      totalInstallments: isInstallments ? count : null,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
     };
-    const payload = transactionPayload(occurrenceId, occurrenceInput, uid, serverTimestamp());
-    batch.set(userDocument('transactions', occurrenceId), payload);
 
-    for (const [account, delta] of balanceDelta(occurrenceInput)) {
-      balanceChanges.set(account, (balanceChanges.get(account) ?? 0) + delta);
-    }
-  });
-
-  for (const [account, delta] of balanceChanges) {
-    if (delta !== 0) {
-      batch.update(userDocument('accounts', account), {
-        balanceCents: increment(delta),
-        updatedAt: serverTimestamp(),
-      });
-    }
+    batch.set(txRef, txData);
+    createdTransactions.push({ id: txId, data: () => txData });
   }
+
   await batch.commit();
-  return { id, ...input, account_id: accountId, status: rootStatus };
+
+  return transactionFromDoc(
+    createdTransactions[0],
+    new Map(accounts.map((acc: any) => [acc.id, acc.name])),
+    new Map((await listCategories()).map((cat: any) => [cat.id, cat])),
+  );
 }
 
-export async function updateTransaction(id: string, input: Record<string, any>) {
-  const transactionRef = userDocument('transactions', id);
-  const existingSnapshot = await getDoc(transactionRef);
-  if (!existingSnapshot.exists()) throw new Error('Transação não encontrada.');
-  const existingData = existingSnapshot.data();
-  const oldTransaction = {
-    account_id: existingData.accountId,
-    destination_account_id: existingData.destinationAccountId,
-    amount_cents: existingData.amountCents,
-    type: existingData.type,
-    status: existingData.status,
-  };
-  const merged = { ...oldTransaction, ...input };
-  const updatedData = transactionPayload(id, {
-    ...existingData,
-    ...input,
-    account_id: merged.account_id,
-    destination_account_id: merged.destination_account_id,
-    amount_cents: merged.amount_cents,
-    type: merged.type,
-    status: merged.status,
-    category_id: input.category_id ?? existingData.categoryId,
-    transaction_date: input.transaction_date ?? toDateString(existingData.transactionDate),
-    description: input.description ?? existingData.description,
-    notes: input.notes ?? existingData.notes,
-    recurrence_type: input.recurrence_type ?? existingData.recurrenceType,
-    recurrence_interval: input.recurrence_interval ?? existingData.recurrenceInterval,
-    recurrence_count: input.recurrence_count ?? existingData.recurrenceCount,
-    recurrence_end_date: input.recurrence_end_date ?? toDateString(existingData.recurrenceEndDate),
-    installment_number: input.installment_number ?? existingData.installmentNumber,
-    total_installments: input.total_installments ?? existingData.totalInstallments,
-    settlement_date: toDateString(existingData.settlementDate),
-    origin: existingData.origin,
-    external_id: existingData.externalId,
-    parent_transaction_id: existingData.parentTransactionId,
-  }, currentUserId(), existingData.createdAt);
+export async function updateTransaction(id: string, patchInput: {
+  account_id?: string;
+  destination_account_id?: string;
+  category_id?: string;
+  amount_cents?: number;
+  type?: 'income' | 'expense' | 'transfer';
+  description?: string;
+  transaction_date?: string;
+  notes?: string;
+  recurrence_type?: string;
+  recurrence_interval?: number;
+  recurrence_count?: number;
+  recurrence_end_date?: string;
+  scope?: 'single' | 'future' | 'all';
+}) {
+  const transactionSnapshot = await getDocs(userCollection('transactions'));
+  const targetSnapshot = transactionSnapshot.docs.find((item: any) => item.id === id);
+  if (!targetSnapshot) throw new Error('Lançamento não encontrado.');
 
-  const oldDeltas = balanceDelta(oldTransaction);
-  const newDeltas = balanceDelta(merged);
-  const changes = new Map<string, number>();
-  for (const [account, delta] of oldDeltas) changes.set(account, (changes.get(account) ?? 0) - delta);
-  for (const [account, delta] of newDeltas) changes.set(account, (changes.get(account) ?? 0) + delta);
+  const targetData = targetSnapshot.data() || {};
+  const scope = patchInput.scope ?? 'single';
+  const isRecurring = Boolean(targetData.recurrenceType || targetData.parentTransactionId);
+  const rootId = targetData.parentTransactionId || targetSnapshot.id;
 
-  const batch = writeBatch(firestore);
-  batch.update(transactionRef, updatedData);
-  for (const [account, delta] of changes) {
-    if (delta !== 0) {
-      batch.update(userDocument('accounts', account), {
-        balanceCents: increment(delta),
-        updatedAt: serverTimestamp(),
-      });
+  const series = isRecurring
+    ? transactionSnapshot.docs.filter((item: any) => {
+        const d = item.data() || {};
+        return item.id === rootId || d.parentTransactionId === rootId;
+      })
+    : [targetSnapshot];
+
+  const targetDate = toDateString(targetData.transactionDate) ?? '';
+  const targets = scope === 'all'
+    ? series
+    : scope === 'future' && isRecurring
+      ? series.filter((item: any) => (toDateString(item.data()?.transactionDate) ?? '') >= targetDate)
+      : [targetSnapshot];
+
+  const batch = writeBatch();
+
+  for (const docSnapshot of targets) {
+    const patch: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+    };
+
+    if (typeof patchInput.description === 'string') patch.description = patchInput.description.trim();
+    if (typeof patchInput.amount_cents === 'number') patch.amountCents = patchInput.amount_cents;
+    if (typeof patchInput.type === 'string') patch.type = patchInput.type;
+    if (typeof patchInput.category_id !== 'undefined') patch.categoryId = patchInput.category_id;
+    if (typeof patchInput.account_id === 'string') patch.accountId = patchInput.account_id;
+    if (typeof patchInput.destination_account_id !== 'undefined') patch.destinationAccountId = patchInput.destination_account_id;
+    if (typeof patchInput.notes !== 'undefined') patch.notes = patchInput.notes?.trim() ?? null;
+
+    if (patchInput.transaction_date && scope === 'single') {
+      const newDate = new Date(`${patchInput.transaction_date}T12:00:00`);
+      const todayStr = new Date().toISOString().slice(0, 10);
+      patch.transactionDate = newDate;
+      patch.status = patchInput.transaction_date > todayStr ? 'pending' : 'confirmed';
+      patch.settlementDate = patch.status === 'confirmed' ? newDate : null;
     }
+
+    batch.update(userDocument('transactions', docSnapshot.id), patch);
   }
+
   await batch.commit();
 }
 
 export async function deleteTransaction(id: string, scope: 'single' | 'future' | 'all' = 'single') {
   const transactionSnapshot = await getDocs(userCollection('transactions'));
-  const targetSnapshot = transactionSnapshot.docs.find((item) => item.id === id);
+  const targetSnapshot = transactionSnapshot.docs.find((item: any) => item.id === id);
   if (!targetSnapshot) return;
 
-  const targetData = targetSnapshot.data();
+  const targetData = targetSnapshot.data() || {};
   const isRecurring = Boolean(targetData.recurrenceType || targetData.parentTransactionId);
   const rootId = targetData.parentTransactionId || targetSnapshot.id;
   const series = isRecurring
-    ? transactionSnapshot.docs.filter((item) => {
-        const itemData = item.data();
+    ? transactionSnapshot.docs.filter((item: any) => {
+        const itemData = item.data() || {};
         return item.id === rootId || itemData.parentTransactionId === rootId;
       })
     : [targetSnapshot];
@@ -602,141 +605,171 @@ export async function deleteTransaction(id: string, scope: 'single' | 'future' |
   const toDelete = scope === 'all'
     ? series
     : scope === 'future' && isRecurring
-      ? series.filter((item) => (toDateString(item.data().transactionDate) ?? '') >= targetDate)
+      ? series.filter((item: any) => (toDateString(item.data()?.transactionDate) ?? '') >= targetDate)
       : [targetSnapshot];
-  const deletedIds = new Set(toDelete.map((item) => item.id));
+  const deletedIds = new Set(toDelete.map((item: any) => item.id));
   const remaining = series
-    .filter((item) => !deletedIds.has(item.id))
-    .sort((a, b) =>
-      (toDateString(a.data().transactionDate) ?? '').localeCompare(toDateString(b.data().transactionDate) ?? ''),
+    .filter((item: any) => !deletedIds.has(item.id))
+    .sort((a: any, b: any) =>
+      (toDateString(a.data()?.transactionDate) ?? '').localeCompare(toDateString(b.data()?.transactionDate) ?? ''),
     );
 
-  const batch = writeBatch(firestore);
-  const balanceChanges = new Map<string, number>();
+  const batch = writeBatch();
 
   for (const item of toDelete) {
-    const itemData = item.data();
-    for (const [accountId, delta] of balanceDelta({
-      account_id: itemData.accountId,
-      destination_account_id: itemData.destinationAccountId,
-      amount_cents: itemData.amountCents,
-      type: itemData.type,
-      status: itemData.status,
-    })) {
-      balanceChanges.set(accountId, (balanceChanges.get(accountId) ?? 0) - delta);
-    }
     batch.delete(userDocument('transactions', item.id));
   }
 
   if (isRecurring && remaining.length > 0) {
     const newRootId = remaining[0].id;
-    const occurrenceCount = remaining.length;
-    remaining.forEach((item, index) => {
-      const itemData = item.data();
+    remaining.forEach((item: any, index: number) => {
+      const itemData = item.data() || {};
       const updates: Record<string, unknown> = {
         parentTransactionId: index === 0 ? null : newRootId,
         updatedAt: serverTimestamp(),
       };
       if (itemData.recurrenceType === 'installments') {
         updates.installmentNumber = index + 1;
-        updates.totalInstallments = occurrenceCount;
-      } else if (itemData.recurrenceType) {
-        updates.recurrenceCount = occurrenceCount;
       }
       batch.update(userDocument('transactions', item.id), updates);
     });
   }
 
-  for (const [accountId, delta] of balanceChanges) {
-    if (delta !== 0) {
-      batch.update(userDocument('accounts', accountId), {
-        balanceCents: increment(delta),
-        updatedAt: serverTimestamp(),
-      });
-    }
-  }
   await batch.commit();
 }
 
 export async function getDashboard(year?: number, month?: number) {
-  const now = new Date();
-  const selectedYear = year ?? now.getFullYear();
-  const selectedMonth = month ?? now.getMonth() + 1;
-  const monthKey = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}`;
-  const previousDate = new Date(selectedYear, selectedMonth - 2, 1);
-  const previousMonthKey = `${previousDate.getFullYear()}-${String(previousDate.getMonth() + 1).padStart(2, '0')}`;
-
-  const [accounts, transactions] = await Promise.all([
-    listAccounts(selectedYear, selectedMonth),
-    listTransactions(),
+  const [transactionSnapshot, accountSnapshot, categorySnapshot] = await Promise.all([
+    getDocs(userCollection('transactions')),
+    getDocs(userCollection('accounts')),
+    getDocs(userCollection('categories')),
   ]);
 
-  const current = transactions.filter((transaction: any) => transaction.transaction_date.startsWith(monthKey));
-  const previous = transactions.filter((transaction: any) => transaction.transaction_date.startsWith(previousMonthKey));
+  const now = new Date();
+  const targetYear = year ?? now.getFullYear();
+  const targetMonth = month ?? now.getMonth() + 1;
 
-  const sumType = (items: typeof transactions, type: string) =>
-    items.filter((transaction: any) => transaction.type === type)
-      .reduce((sum: number, transaction: any) => sum + transaction.amount_cents, 0);
-  const income = sumType(current, 'income');
-  const expense = sumType(current, 'expense');
-  const previousIncome = sumType(previous, 'income');
-  const previousExpense = sumType(previous, 'expense');
-  const percentChange = (value: number, previousValue: number) =>
-    previousValue === 0 ? null : ((value - previousValue) / previousValue) * 100;
+  const targetMonthKey = `${targetYear}-${String(targetMonth).padStart(2, '0')}`;
+  const endOfMonthDay = new Date(targetYear, targetMonth, 0).getDate();
+  const targetMonthEndDateStr = `${targetMonthKey}-${String(endOfMonthDay).padStart(2, '0')}`;
 
-  const expensesByCategory = new Map<string, { name: string; icon: string; color: string; amount: number }>();
-  for (const transaction of current) {
-    if (transaction.type !== 'expense') continue;
-    const key = transaction.category_id ?? transaction.category_name ?? 'uncategorized';
-    const entry = expensesByCategory.get(key) ?? {
-      name: transaction.category_name ?? 'Sem categoria',
-      icon: transaction.category_icon ?? 'tag',
-      color: transaction.category_color ?? '#6B7280',
-      amount: 0,
-    };
-    entry.amount += transaction.amount_cents;
-    expensesByCategory.set(key, entry);
+  const prevMonthDate = new Date(targetYear, targetMonth - 2, 1);
+  const prevYear = prevMonthDate.getFullYear();
+  const prevMonth = prevMonthDate.getMonth() + 1;
+  const prevMonthKey = `${prevYear}-${String(prevMonth).padStart(2, '0')}`;
+
+  let monthIncomeCents = 0;
+  let monthExpenseCents = 0;
+  let prevIncomeCents = 0;
+  let prevExpenseCents = 0;
+
+  const categoryTotals = new Map<string, { name: string; icon: string; color: string; amountCents: number }>();
+  const cumulativeDeltas = new Map<string, number>();
+
+  const accountNames = new Map<string, string>(
+    accountSnapshot.docs.map((item: any) => [item.id, item.data()?.name ?? '']),
+  );
+  const categories = new Map<string, any>(
+    categorySnapshot.docs.map((item: any) => [item.id, categoryFromDoc(item)]),
+  );
+
+  const monthTransactions: any[] = [];
+
+  for (const docSnapshot of transactionSnapshot.docs) {
+    const tx = docSnapshot.data() || {};
+    const txDateStr = toDateString(tx.transactionDate) ?? '';
+    const isPastOrTargetMonthEnd = txDateStr !== '' && txDateStr <= targetMonthEndDateStr;
+    const isConfirmed = tx.status === 'confirmed';
+
+    if (isPastOrTargetMonthEnd || isConfirmed) {
+      const amount = (tx.amountCents as number) ?? 0;
+      const accountId = tx.accountId as string;
+      const destinationId = tx.destinationAccountId as string | null | undefined;
+      const type = tx.type as string;
+
+      if (type === 'income') {
+        cumulativeDeltas.set(accountId, (cumulativeDeltas.get(accountId) ?? 0) + amount);
+      } else if (type === 'expense') {
+        cumulativeDeltas.set(accountId, (cumulativeDeltas.get(accountId) ?? 0) - amount);
+      } else if (type === 'transfer') {
+        cumulativeDeltas.set(accountId, (cumulativeDeltas.get(accountId) ?? 0) - amount);
+        if (destinationId) {
+          cumulativeDeltas.set(destinationId, (cumulativeDeltas.get(destinationId) ?? 0) + amount);
+        }
+      }
+    }
+
+    if (txDateStr.startsWith(targetMonthKey)) {
+      monthTransactions.push(transactionFromDoc(docSnapshot, accountNames, categories));
+      const amount = (tx.amountCents as number) ?? 0;
+      const type = tx.type as string;
+
+      if (type === 'income') {
+        monthIncomeCents += amount;
+      } else if (type === 'expense') {
+        monthExpenseCents += amount;
+        const cat = categories.get(tx.categoryId);
+        const catKey = tx.categoryId ?? 'other';
+        const current = categoryTotals.get(catKey) ?? {
+          name: cat?.name ?? 'Outros',
+          icon: cat?.icon ?? 'tag',
+          color: cat?.color ?? '#6B7280',
+          amountCents: 0,
+        };
+        current.amountCents += amount;
+        categoryTotals.set(catKey, current);
+      }
+    }
+
+    if (txDateStr.startsWith(prevMonthKey)) {
+      const amount = (tx.amountCents as number) ?? 0;
+      const type = tx.type as string;
+      if (type === 'income') prevIncomeCents += amount;
+      if (type === 'expense') prevExpenseCents += amount;
+    }
   }
-  const spendingByCategory = [...expensesByCategory.entries()]
-    .map(([categoryId, value]) => ({
-      category_id: categoryId === 'uncategorized' ? null : categoryId,
-      category_name: value.name,
-      icon: value.icon,
-      color: value.color,
-      amount_cents: value.amount,
-      percentage: expense === 0 ? 0 : (value.amount / expense) * 100,
+
+  const activeAccounts = accountSnapshot.docs.map(accountFromDoc).filter((acc: any) => acc.is_active);
+  const totalBalanceCents = activeAccounts.reduce((sum: number, acc: any) => {
+    const initial = acc.initial_balance_cents ?? acc.balance_cents;
+    const delta = cumulativeDeltas.get(acc.id) ?? 0;
+    return sum + (initial + delta);
+  }, 0);
+
+  const spendingByCategory = Array.from(categoryTotals.entries())
+    .map(([catId, val]) => ({
+      category_id: catId === 'other' ? null : catId,
+      category_name: val.name,
+      icon: val.icon,
+      color: val.color,
+      amount_cents: val.amountCents,
+      percentage: monthExpenseCents > 0 ? (val.amountCents / monthExpenseCents) * 100 : 0,
     }))
     .sort((a, b) => b.amount_cents - a.amount_cents);
 
-  const totalBalanceCents = accounts.reduce((sum: number, account: any) => sum + account.balance_cents, 0);
+  const recentTransactions = monthTransactions
+    .sort((a, b) => b.transaction_date.localeCompare(a.transaction_date))
+    .slice(0, 10);
+
+  const calcGrowth = (curr: number, prev: number) => {
+    if (prev === 0) return null;
+    return ((curr - prev) / prev) * 100;
+  };
 
   return {
     total_balance_cents: totalBalanceCents,
-    month_income_cents: income,
-    month_expense_cents: expense,
-    month_net_cents: income - expense,
-    year: selectedYear,
-    month: selectedMonth,
+    month_income_cents: monthIncomeCents,
+    month_expense_cents: monthExpenseCents,
+    month_net_cents: monthIncomeCents - monthExpenseCents,
+    year: targetYear,
+    month: targetMonth,
     comparison_previous_month: {
-      previous_income_cents: previousIncome,
-      previous_expense_cents: previousExpense,
-      income_growth_pct: percentChange(income, previousIncome),
-      expense_growth_pct: percentChange(expense, previousExpense),
+      previous_income_cents: prevIncomeCents,
+      previous_expense_cents: prevExpenseCents,
+      income_growth_pct: calcGrowth(monthIncomeCents, prevIncomeCents),
+      expense_growth_pct: calcGrowth(monthExpenseCents, prevExpenseCents),
     },
     spending_by_category: spendingByCategory,
-    recent_transactions: [...current]
-      .sort((a: any, b: any) => b.transaction_date.localeCompare(a.transaction_date))
-      .slice(0, 10)
-      .map((transaction: any) => ({
-        id: transaction.id,
-        description: transaction.description,
-        amount_cents: transaction.amount_cents,
-        type: transaction.type,
-        category_name: transaction.category_name,
-        category_icon: transaction.category_icon,
-        category_color: transaction.category_color,
-        account_name: transaction.account_name ?? 'Conta',
-        transaction_date: transaction.transaction_date,
-      })),
+    recent_transactions: recentTransactions,
   };
 }

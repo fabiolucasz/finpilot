@@ -15,6 +15,7 @@ import {
   KeyboardAvoidingView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Swipeable } from 'react-native-gesture-handler';
 import { FontAwesome } from '@expo/vector-icons';
 import {
   useTransactions,
@@ -169,7 +170,7 @@ export default function TransactionsScreen() {
   };
 
   const calendarCells = useMemo(() => {
-    const firstWeekday = (new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1).getDay() + 6) % 7;
+    const firstWeekday = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1).getDay();
     const daysInMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 0).getDate();
     return [...Array(firstWeekday).fill(null), ...Array.from({ length: daysInMonth }, (_, index) => index + 1)];
   }, [calendarMonth]);
@@ -501,68 +502,87 @@ export default function TransactionsScreen() {
     }
   };
 
-  const renderItem = ({ item }: { item: Transaction }) => (
-    <Card style={styles.transactionCard}>
-      <View style={styles.transactionHeader}>
-        <View
-          style={[
-            styles.iconContainer,
-            { backgroundColor: item.category_color ? `${item.category_color}25` : colors.surfaceElevated },
-          ]}
-        >
-          <FontAwesome
-            name={(item.category_icon as any) || getIconForType(item.type) as any}
-            size={18}
-            color={item.category_color || colors.primary}
-          />
-        </View>
-
-        <View style={styles.transactionInfo}>
-          <View style={styles.transactionDescriptionRow}>
-            <Text style={styles.transactionDescription}>{item.description}</Text>
-            {(item.recurrence_type || item.parent_transaction_id) && (
-              <FontAwesome
-                name={item.recurrence_type === 'installments' ? 'clone' : 'repeat'}
-                size={12}
-                color={colors.info}
-                style={styles.recurrenceIcon}
-              />
-            )}
-          </View>
-          <Text style={styles.transactionMeta}>
-            {item.category_name || 'Sem categoria'} • {item.account_name || 'Carteira'} •{' '}
-            {formatDate(item.transaction_date)}
-            {item.installment_number && item.total_installments && (
-              ` • ${item.installment_number}/${item.total_installments}`
-            )}
-          </Text>
-        </View>
-
-        <View style={styles.transactionActions}>
-          <Text style={[styles.transactionAmount, { color: getColorForType(item.type) }]}>
-            {item.type === 'income' ? '+' : item.type === 'expense' ? '-' : ''}
-            {formatBRL(item.amount_cents)}
-          </Text>
-          <View style={styles.actionButtonsRow}>
-            <TouchableOpacity
-              style={styles.actionButton}
-              onPress={() => handleOpenEditTx(item)}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <FontAwesome name="pencil" size={15} color={colors.textMuted} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.actionButton}
-              onPress={() => handleOpenDeleteTx(item)}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <FontAwesome name="trash" size={15} color={colors.expense} />
-            </TouchableOpacity>
-          </View>
-        </View>
-      </View>
-    </Card>
+  const renderRightActions = (item: Transaction, swipeableRef: any) => (
+    <View style={styles.swipeActionsContainer}>
+      <TouchableOpacity
+        style={styles.swipeEditButton}
+        onPress={() => {
+          swipeableRef?.close();
+          handleOpenEditTx(item);
+        }}
+      >
+        <FontAwesome name="pencil" size={16} color={colors.white} />
+        <Text style={styles.swipeActionText}>Editar</Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        style={styles.swipeDeleteButton}
+        onPress={() => {
+          swipeableRef?.close();
+          handleOpenDeleteTx(item);
+        }}
+      >
+        <FontAwesome name="trash" size={16} color={colors.white} />
+        <Text style={styles.swipeActionText}>Excluir</Text>
+      </TouchableOpacity>
+    </View>
   );
+
+  const renderItem = ({ item }: { item: Transaction }) => {
+    let rowRef: any = null;
+    return (
+      <Swipeable
+        ref={(ref) => { rowRef = ref; }}
+        renderRightActions={() => renderRightActions(item, rowRef)}
+        friction={2}
+        rightThreshold={40}
+      >
+        <Card style={styles.transactionCard}>
+          <View style={styles.transactionHeader}>
+            <View
+              style={[
+                styles.iconContainer,
+                { backgroundColor: item.category_color ? `${item.category_color}25` : colors.surfaceElevated },
+              ]}
+            >
+              <FontAwesome
+                name={(item.category_icon as any) || getIconForType(item.type) as any}
+                size={18}
+                color={item.category_color || colors.primary}
+              />
+            </View>
+
+            <View style={styles.transactionInfo}>
+              <View style={styles.transactionDescriptionRow}>
+                <Text style={styles.transactionDescription}>{item.description}</Text>
+                {(item.recurrence_type || item.parent_transaction_id) && (
+                  <FontAwesome
+                    name={item.recurrence_type === 'installments' ? 'clone' : 'repeat'}
+                    size={12}
+                    color={colors.info}
+                    style={styles.recurrenceIcon}
+                  />
+                )}
+              </View>
+              <Text style={styles.transactionMeta}>
+                {item.category_name || 'Sem categoria'} • {item.account_name || 'Carteira'} •{' '}
+                {formatDate(item.transaction_date)}
+                {item.installment_number && item.total_installments && (
+                  ` • ${item.installment_number}/${item.total_installments}`
+                )}
+              </Text>
+            </View>
+
+            <View style={styles.transactionActions}>
+              <Text style={[styles.transactionAmount, { color: getColorForType(item.type) }]}>
+                {item.type === 'income' ? '+' : item.type === 'expense' ? '-' : ''}
+                {formatBRL(item.amount_cents)}
+              </Text>
+            </View>
+          </View>
+        </Card>
+      </Swipeable>
+    );
+  };
 
   const renderFilterButton = (type: FilterType, label: string) => (
     <TouchableOpacity
@@ -1481,6 +1501,36 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     marginTop: 16,
     fontSize: 16,
+  },
+  swipeActionsContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 10,
+    marginLeft: 8,
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  swipeEditButton: {
+    backgroundColor: colors.primary,
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: 65,
+    height: '100%',
+    paddingHorizontal: 8,
+  },
+  swipeDeleteButton: {
+    backgroundColor: colors.expense,
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: 65,
+    height: '100%',
+    paddingHorizontal: 8,
+  },
+  swipeActionText: {
+    color: colors.white,
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 4,
   },
   retryButton: {
     marginTop: 16,
