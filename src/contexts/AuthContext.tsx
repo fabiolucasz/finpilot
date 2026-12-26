@@ -1,16 +1,15 @@
-import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+// src/contexts/AuthContext.tsx
+import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import * as SecureStore from 'expo-secure-store';
-import * as AuthSession from 'expo-auth-session';
-import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
-
-if (Platform.OS !== 'web') WebBrowser.maybeCompleteAuthSession();
 import api from '../api/client';
 import { ensureFirebaseUserProfile } from '../firebase/firestore';
 
 const SecureStoreWeb = {
-  getItemAsync: async (key: string) =>
-    Platform.OS === 'web' ? localStorage.getItem(key) : SecureStore.getItemAsync(key),
+  getItemAsync: async (key: string) => {
+    if (Platform.OS === 'web') return localStorage.getItem(key);
+    return SecureStore.getItemAsync(key);
+  },
   setItemAsync: async (key: string, value: string) => {
     if (Platform.OS === 'web') localStorage.setItem(key, value);
     else await SecureStore.setItemAsync(key, value);
@@ -47,6 +46,21 @@ const emptyState: AuthState = {
 
 const AuthContext = createContext<AuthContextProps | undefined>(undefined);
 
+/* eslint-disable @typescript-eslint/no-var-requires */
+const getAuth = () => {
+  try {
+    const authModule = require('@react-native-firebase/auth');
+    const fn = typeof authModule === 'function' ? authModule : (authModule.default || authModule.auth);
+    if (typeof fn === 'function') {
+      return fn();
+    }
+    return authModule;
+  } catch (e) {
+    console.error('Failed to load @react-native-firebase/auth:', e);
+    throw e;
+  }
+};
+
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [state, setState] = useState<AuthState>(emptyState);
 
@@ -70,40 +84,47 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       };
       void loadWebSession();
     } else {
-      void import('@react-native-firebase/auth').then(({ getAuth, onAuthStateChanged }) => {
-        if (!mounted) return;
-        unsubscribe = onAuthStateChanged(getAuth(), async (firebaseUser: any) => {
-          if (!firebaseUser) {
-            if (mounted) setState({ ...emptyState, loading: false });
-            return;
-          }
-          try {
-            const user = await ensureFirebaseUserProfile(firebaseUser);
-            if (mounted) setState({ accessToken: null, refreshToken: null, user, loading: false });
-          } catch (error) {
-            console.error('Firebase profile load error:', error);
-            if (mounted) {
-              setState({
-                accessToken: null,
-                refreshToken: null,
-                user: {
-                  id: firebaseUser.uid,
-                  email: firebaseUser.email,
-                  full_name: firebaseUser.displayName || firebaseUser.email,
-                  is_active: true,
-                  is_verified: firebaseUser.emailVerified,
-                },
-                loading: false,
-              });
+      try {
+        const authInstance = getAuth();
+        if (!authInstance || typeof authInstance.onAuthStateChanged !== 'function') {
+          setState({ ...emptyState, loading: false });
+        } else {
+          unsubscribe = authInstance.onAuthStateChanged(async (firebaseUser: any) => {
+            if (!firebaseUser) {
+              if (mounted) setState({ ...emptyState, loading: false });
+              return;
             }
-          }
-        });
-      });
+            try {
+              const user = await ensureFirebaseUserProfile(firebaseUser);
+              if (mounted) setState({ accessToken: null, refreshToken: null, user, loading: false });
+            } catch (error) {
+              console.error('Firebase profile load error:', error);
+              if (mounted) {
+                setState({
+                  accessToken: null,
+                  refreshToken: null,
+                  user: {
+                    id: firebaseUser.uid,
+                    email: firebaseUser.email,
+                    full_name: firebaseUser.displayName || firebaseUser.email,
+                    is_active: true,
+                    is_verified: firebaseUser.emailVerified,
+                  },
+                  loading: false,
+                });
+              }
+            }
+          });
+        }
+      } catch (e) {
+        console.error('Auth state change error:', e);
+        if (mounted) setState({ ...emptyState, loading: false });
+      }
     }
 
     return () => {
       mounted = false;
-      unsubscribe();
+      if (typeof unsubscribe === 'function') unsubscribe();
     };
   }, []);
 
@@ -130,8 +151,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       await persistWebSession(response.data);
       return;
     }
-    const { getAuth, signInWithEmailAndPassword } = await import('@react-native-firebase/auth');
-    const credential = await signInWithEmailAndPassword(getAuth(), email.trim().toLowerCase(), password);
+    const authInstance = getAuth();
+    if (!authInstance) throw new Error('Auth não inicializado');
+    const credential = await authInstance.signInWithEmailAndPassword(email.trim().toLowerCase(), password);
     await setNativeUser(credential.user);
   };
 
@@ -144,14 +166,15 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       });
       return;
     }
-    const { getAuth, createUserWithEmailAndPassword, updateProfile } =
-      await import('@react-native-firebase/auth');
-    const credential = await createUserWithEmailAndPassword(
-      getAuth(),
+    const authInstance = getAuth();
+    if (!authInstance) throw new Error('Auth não inicializado');
+    const credential = await authInstance.createUserWithEmailAndPassword(
       email.trim().toLowerCase(),
       password,
     );
-    await updateProfile(credential.user, { displayName: fullName.trim() });
+    if (credential.user?.updateProfile) {
+      await credential.user.updateProfile({ displayName: fullName.trim() });
+    }
     const user = await ensureFirebaseUserProfile({
       ...credential.user,
       displayName: fullName.trim(),
@@ -163,8 +186,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     if (Platform.OS === 'web') {
       throw new Error('A redefinição de senha estará disponível na versão web após migrar o login para o Firebase.');
     }
-    const { getAuth, sendPasswordResetEmail } = await import('@react-native-firebase/auth');
-    await sendPasswordResetEmail(getAuth(), email.trim().toLowerCase());
+    const authInstance = getAuth();
+    if (!authInstance) throw new Error('Auth não inicializado');
+    await authInstance.sendPasswordResetEmail(email.trim().toLowerCase());
   };
 
   const loginWithGoogle = async () => {
@@ -209,46 +233,28 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       });
     }
 
-    const {
-      GoogleAuthProvider,
-      getAuth,
-      signInWithCredential,
-    } = await import('@react-native-firebase/auth');
+    const authModule = require('@react-native-firebase/auth');
+    const authInstance = getAuth();
+    if (!authInstance) throw new Error('Auth não inicializado');
+
     const firebaseWebClientId = process.env.EXPO_PUBLIC_FIREBASE_GOOGLE_WEB_CLIENT_ID || '';
     if (!firebaseWebClientId) {
       throw new Error('Configure EXPO_PUBLIC_FIREBASE_GOOGLE_WEB_CLIENT_ID com o OAuth Web Client ID do projeto Firebase.');
     }
 
-    let idToken: string | null | undefined;
-    if (Platform.OS === 'android') {
-      const { GoogleSignin } = await import('@react-native-google-signin/google-signin');
-      GoogleSignin.configure({ webClientId: firebaseWebClientId });
-      await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
-      const result = await GoogleSignin.signIn();
-      if (result.type !== 'success') throw new Error('Login com Google cancelado');
-      idToken = result.data.idToken;
-    } else {
-      const discovery = {
-        authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
-        tokenEndpoint: 'https://oauth2.googleapis.com/token',
-      };
-      const redirectUri = AuthSession.makeRedirectUri({ scheme: 'finpilot' });
-      const request = new AuthSession.AuthRequest({
-        clientId: firebaseWebClientId,
-        redirectUri,
-        scopes: ['openid', 'email', 'profile'],
-        responseType: 'id_token',
-        usePKCE: false,
-        extraParams: { nonce: Math.random().toString(36).substring(2) },
-      });
-      const result = await request.promptAsync(discovery);
-      if (result.type !== 'success') throw new Error('Login com Google cancelado');
-      idToken = result.params?.id_token;
-    }
+    const { GoogleSignin } = await import('@react-native-google-signin/google-signin');
+    GoogleSignin.configure({ webClientId: firebaseWebClientId });
+    await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+    const result = await GoogleSignin.signIn();
+    if (result.type !== 'success') throw new Error('Login com Google cancelado');
+    const idToken = result.data.idToken;
+
     if (!idToken) throw new Error('Nenhum id_token recebido do Google');
 
-    const credential = await signInWithCredential(getAuth(), GoogleAuthProvider.credential(idToken));
-    await setNativeUser(credential.user);
+    const GoogleAuthProvider = authModule.GoogleAuthProvider || authModule.default?.GoogleAuthProvider;
+    const credential = GoogleAuthProvider.credential(idToken);
+    const authResult = await authInstance.signInWithCredential(credential);
+    await setNativeUser(authResult.user);
   };
 
   const logout = async () => {
@@ -259,8 +265,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       setState({ ...emptyState, loading: false });
       return;
     }
-    const { getAuth, signOut } = await import('@react-native-firebase/auth');
-    await signOut(getAuth());
+    const authInstance = getAuth();
+    if (!authInstance) throw new Error('Auth não inicializado');
+    await authInstance.signOut();
   };
 
   const refreshAccessToken = async () => {
