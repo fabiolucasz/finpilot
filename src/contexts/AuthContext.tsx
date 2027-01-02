@@ -47,7 +47,7 @@ const emptyState: AuthState = {
 const AuthContext = createContext<AuthContextProps | undefined>(undefined);
 
 /* eslint-disable @typescript-eslint/no-var-requires */
-const getAuth = () => {
+const getAuthInstance = () => {
   try {
     const authModule = require('@react-native-firebase/auth');
     const fn = typeof authModule === 'function' ? authModule : (authModule.default || authModule.auth);
@@ -56,8 +56,8 @@ const getAuth = () => {
     }
     return authModule;
   } catch (e) {
-    console.error('Failed to load @react-native-firebase/auth:', e);
-    throw e;
+    console.error('Failed to get auth instance:', e);
+    return null;
   }
 };
 
@@ -85,7 +85,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       void loadWebSession();
     } else {
       try {
-        const authInstance = getAuth();
+        const authInstance = getAuthInstance();
         if (!authInstance || typeof authInstance.onAuthStateChanged !== 'function') {
           setState({ ...emptyState, loading: false });
         } else {
@@ -151,7 +151,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       await persistWebSession(response.data);
       return;
     }
-    const authInstance = getAuth();
+    const authInstance = getAuthInstance();
     if (!authInstance) throw new Error('Auth não inicializado');
     const credential = await authInstance.signInWithEmailAndPassword(email.trim().toLowerCase(), password);
     await setNativeUser(credential.user);
@@ -166,7 +166,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       });
       return;
     }
-    const authInstance = getAuth();
+    const authInstance = getAuthInstance();
     if (!authInstance) throw new Error('Auth não inicializado');
     const credential = await authInstance.createUserWithEmailAndPassword(
       email.trim().toLowerCase(),
@@ -186,7 +186,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     if (Platform.OS === 'web') {
       throw new Error('A redefinição de senha estará disponível na versão web após migrar o login para o Firebase.');
     }
-    const authInstance = getAuth();
+    const authInstance = getAuthInstance();
     if (!authInstance) throw new Error('Auth não inicializado');
     await authInstance.sendPasswordResetEmail(email.trim().toLowerCase());
   };
@@ -234,7 +234,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }
 
     const authModule = require('@react-native-firebase/auth');
-    const authInstance = getAuth();
+    const authInstance = getAuthInstance();
     if (!authInstance) throw new Error('Auth não inicializado');
 
     const firebaseWebClientId = process.env.EXPO_PUBLIC_FIREBASE_GOOGLE_WEB_CLIENT_ID || '';
@@ -265,7 +265,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       setState({ ...emptyState, loading: false });
       return;
     }
-    const authInstance = getAuth();
+    const authInstance = getAuthInstance();
     if (!authInstance) throw new Error('Auth não inicializado');
     await authInstance.signOut();
   };
